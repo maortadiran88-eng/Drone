@@ -466,7 +466,7 @@ function DashboardModal({data,onClose}){
 }
 
 // ══════════ CHANGE PWD / SETTINGS ══════════
-function ChangePwd({data,onSave,onClose}){
+function SiteSettingsModal({data,onSave,onClose}){
   const[wt,   setWt]   = useState(data.welcomeTitle||'');
   const[ws,   setWs]   = useState(data.welcomeSub||'');
   const[wd,   setWd]   = useState(data.waDefaults||['nameHe','tadPn']);
@@ -479,9 +479,9 @@ function ChangePwd({data,onSave,onClose}){
   };
   const allCols=data.brands[0]?.categories[0]?.models[0]?.columns||DCOLS();
   return(
-    <Modal onClose={onClose} wide title="🔑 הגדרות מנהל">
+    <Modal onClose={onClose} wide title="⚙️ הגדרות האתר">
       <div style={{background:'var(--primary-light)',borderRadius:8,padding:'10px 14px',marginBottom:16,fontSize:12,color:'var(--primary)'}}>
-        💡 לניהול סיסמאות ומשתמשים לחץ על כפתור 👥 בסרגל העליון
+        💡 כאן: ברכות, מסך כניסה, הצהרת אחריות, טיפים וברירות מחדל לוואטסאפ. לניהול משתמשים וסיסמאות: ⋮ ← מרכז ניהול ← ניהול משתמשים
       </div>
 
       {/* WA defaults */}

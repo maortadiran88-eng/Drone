@@ -73,7 +73,7 @@ function App() {
   const [showTrash,      setShowTrash]      = useState(false);
   const [menuOpen,       setMenuOpen]       = useState(false);
   const [searchOpen,     setSearchOpen]     = useState(false);
-  const [chPwd,          setChPwd]          = useState(false);
+  const [showSettings,          setShowSettings]          = useState(false);
   const [showXls,        setShowXls]        = useState(false);
   const [showBulkMove,   setShowBulkMove]   = useState(false);
   const [showBulkDel,    setShowBulkDel]    = useState(false);
@@ -468,7 +468,7 @@ function App() {
       'edit-toggle': () => toggleEdit(), redo: () => redoAll(), xlsxall: () => expXLS(), legacyimport: () => legacyRef.current && legacyRef.current.click(),
       undo: () => undoAll(), trash: guardTrash, history: () => setShowHistory(true), backup: () => setShowBackup(true),
       quality: () => setShowQuality(true), makat: () => setShowMakatReview(true),
-      users: () => setShowUsersMgr(true), pwd: () => setChPwd(true),
+      users: () => setShowUsersMgr(true), settings: () => setShowSettings(true),
       notif: () => setShowNotif(true), news: () => setShowNewsEditor(true), broadcast: () => setShowBroadcast(true),
       tips: () => setShowTipsEdit(true), dashboard: () => setShowDashboard(true),
       insights: () => setShowGaps(true), activity: () => { setNotifInitTab('activity'); setShowNotif(true); },
@@ -922,8 +922,6 @@ function App() {
                 <button className="menu-item" disabled={!histFuture.current.length} onClick={()=>{redoAll();setMenuOpen(false);}}><span className="ic" style={{fontSize:17,lineHeight:1}}>↷</span>ביצוע מחדש{histFuture.current.length?` (${histFuture.current.length})`:''}</button>
                 </>}
                 <div className="menu-divider"/>
-                <div className="menu-label">חשבון</div>
-                  {admin&&<button className="menu-item" onClick={()=>{setChPwd(true);setMenuOpen(false);}}><span className="ic"><Ic n="key" s={17}/></span>שינוי סיסמה</button>}
                 <button className="menu-item danger" onClick={async()=>{setMenuOpen(false);const saved=await flushSave();if(!saved&&!confirm('השינויים האחרונים עדיין לא נשמרו בשרת. לצאת בכל זאת? השינויים האלה יאבדו.'))return;clearSession();setEditMode(false);try{sessionStorage.removeItem('ac_editmode');}catch(e){}setLoginRole(null);setSel(null);setSidebar(false);}}><span className="ic"><Ic n="power" s={17}/></span>יציאה מהמערכת</button>
               </div>
             </MenuHost>}
@@ -1238,7 +1236,7 @@ function App() {
         </div>
       )}
 
-      {chPwd    &&<ChangePwd   data={data} onSave={d=>{mut(()=>({...d}));setChPwd(false);alert('✅ נשמר');}} onClose={()=>setChPwd(false)}/>}
+      {showSettings    &&<SiteSettingsModal   data={data} onSave={d=>{mut(()=>({...d}));setShowSettings(false);alert('✅ נשמר');}} onClose={()=>setShowSettings(false)}/>}
       {brandMgr &&<BrandMgr   data={data} onSave={brands=>{mut(d=>({...d,brands}));setBrandMgr(false);}} onClose={()=>setBrandMgr(false)}/>}
       {showXls  &&<XlsImportModal data={data} onImport={importFromXls} onClose={()=>setShowXls(false)}/>}
       {showBulkMove&&<BulkMoveModal data={data} onMove={bulkMoveModels} onClose={()=>setShowBulkMove(false)}/>}
