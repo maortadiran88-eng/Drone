@@ -214,7 +214,7 @@ function BackupModal({data, onClose, localActive, localInfo, onStartLocal, onPic
     setBusy('zip'); setProg('מתחיל…');
     try {
       const {blob, stats: s} = await buildFullBackup(data, setProg);
-      downloadBlob(blob, 'tadiran-backup-' + bkStamp() + '.zip'); markBackupDone();
+      downloadBlob(blob, 'tadiran-backup-' + bkStamp() + '.zip'); markBackupDone(); window.__activity && window.__activity('backup', 'הורד גיבוי מלא (ZIP)');
       setProg('✅ הורד קובץ של ' + (blob.size / 1048576).toFixed(1) + 'MB: ' + s.models + ' דגמים, ' + s.parts + ' חלקים, ' + s.drawings + ' שרטוטים');
     } catch(e) { setProg(''); alert('הגיבוי נכשל: ' + (e && e.message || e)); }
     setBusy('');

@@ -22,6 +22,9 @@ function App() {
   const [loadErr,        setLoadErr]        = useState(false);
   const [loginRole,      setLoginRole]      = useState(null);
   const [sessionTried,   setSessionTried]   = useState(false);
+  const [loginId,        setLoginId]        = useState(null);
+  const [others,         setOthers]         = useState([]);
+  const [showGaps,       setShowGaps]       = useState(false);
   const loadStartRef = useRef(Date.now());
   const [loginLabel,     setLoginLabel]     = useState('');
   const [sel,            setSel]            = useState(null);
@@ -59,12 +62,13 @@ function App() {
   const [histData,       setHistData]       = useState([]);
   const [showHistory,    setShowHistory]    = useState(false);
   const [brandMgr,       setBrandMgr]       = useState(false);
-  const [sbEdit,         setSbEdit]         = useState(false);
+  const [editMode,       setEditMode]       = useState(() => { try { return sessionStorage.getItem('ac_editmode') === '1'; } catch(e) { return false; } });
   const [localMode,      setLocalMode]      = useState(false);
   const [localInfo,      setLocalInfo]      = useState(null);
   const [showBackup,     setShowBackup]     = useState(false);
   const [showFR,         setShowFR]         = useState(false);
   const [showHub,        setShowHub]        = useState(false);
+  const legacyRef = useRef(null);
   const localModeRef = useRef(false);
   const [showTrash,      setShowTrash]      = useState(false);
   const [menuOpen,       setMenuOpen]       = useState(false);
@@ -113,6 +117,10 @@ function App() {
   const admin  = loginRole==='admin';
   const editor = loginRole==='editor' || loginRole==='admin';
   const viewer = loginRole==='viewer';
+  // מצב צפייה (ברירת מחדל): מנהל רואה בדיוק מה שהצופים רואים. מצב עריכה: כל כלי העריכה והתוכן המוסתר מוצגים
+  const editing  = editor && editMode;
+  const asViewer = viewer || (editor && !editMode);
+  const toggleEdit = () => setEditMode(v => { const n = !v; try { sessionStorage.setItem('ac_editmode', n ? '1' : '0'); } catch(e) {} return n; });
 
   useEffect(() => { document.documentElement.classList.toggle('dark', !!dark); }, [dark]);
   useEffect(() => { const t=setInterval(()=>setNow(new Date()),1000); return()=>clearInterval(t); }, []);
@@ -285,7 +293,7 @@ function App() {
   const results = useMemo(() => {
     if (!data||!loginRole) return [];
     const q = query.trim().toLowerCase(); if (!q) return [];
-    const canSeeHidden = editor;
+    const canSeeHidden = editing;
     const res=[]; const seen=new Set();
     data.brands.forEach(b => {
       if (!canSeeHidden && b.hidden) return;
@@ -301,7 +309,7 @@ function App() {
       });
     });
     return res;
-  }, [query, data, loginRole, editor]);
+  }, [query, data, loginRole, editing]);
 
   const nav = (bid,cid,mid,hq='') => {
     if (sel) navStack.current = [...navStack.current.slice(-9), sel];
@@ -331,7 +339,7 @@ function App() {
   useEffect(()=>{
     if (!loaded || !data || sessionTried) return;
     const r = restoreSession(data.users || DEFAULT_USERS);
-    if (r) { setLoginRole(r.role); setLoginLabel(r.label || r.role); }
+    if (r) { setLoginRole(r.role); setLoginLabel(r.label || r.role); setLoginId(r.id); }
     setSessionTried(true);
   },[loaded,data]);
   // מובייל? + גובה הכותרת (למיקום מגירת המותגים מתחתיה)
@@ -358,6 +366,43 @@ function App() {
       }
     } catch(e) {}
   },[admin,loaded]);
+  // ── נוכחות: שני המנהלים רואים זה את זה (מי מחובר ובאיזה דגם), כדי לא לערוך את אותו דגם במקביל ──
+  const selRef = useRef(null); selRef.current = sel;
+  const beatRef = useRef(null);
+  useEffect(()=>{
+    if (!editor || !loaded || localMode || !loginId) return;
+    let stop = false;
+    const beat = () => {
+      try {
+        const s = selRef.current, d = latestData.current;
+        const mm = s && d ? syncAllModels(d).find(x=>x.m.id===s.mid) : null;
+        db.collection('presence').doc(loginId).set({label:loginLabel||loginRole, role:loginRole, mid:mm?mm.m.id:'', mname:mm?mm.m.name:'', ts:Date.now()}).catch(()=>{});
+      } catch(e) {}
+    };
+    const poll = () => { try {
+      db.collection('presence').get().then(snap=>{
+        if (stop) return; const now = Date.now();
+        setOthers(snap.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.id!==loginId && now-(p.ts||0) < 180000));
+      }).catch(()=>{});
+    } catch(e) {} };
+    beatRef.current = beat; beat(); poll();
+    const i1 = setInterval(beat, 40000), i2 = setInterval(poll, 45000);
+    return () => { stop = true; beatRef.current = null; clearInterval(i1); clearInterval(i2); };
+  },[editor, loaded, localMode, loginId]);
+  useEffect(()=>{ if (beatRef.current) beatRef.current(); },[sel && sel.mid]);
+  const warnedRef = useRef(new Set());
+  useEffect(()=>{
+    if (!sel) return;
+    others.filter(o=>o.mid && o.mid===sel.mid).forEach(o=>{
+      const k = sel.mid + '|' + o.id; if (warnedRef.current.has(k)) return; warnedRef.current.add(k);
+      if (window.toast) window.toast('⚠️ ' + (o.label||'מנהל נוסף') + ' פתח/ה עכשיו את הדגם הזה. שימו לב לעריכה במקביל');
+    });
+  },[sel && sel.mid, others]);
+  // פתיחת ההתראות רועננת את הרשימות (כדי לראות מה המנהל השני עשה מאז שנכנסנו)
+  useEffect(()=>{
+    if (!showNotif || localModeRef.current) return;
+    fbGetAlerts().then(setAlerts); fbGetReports().then(setReports); fbGetTechRequests().then(setTechRequests);
+  },[showNotif]);
   const deepLinkDone = useRef(false);
   useEffect(()=>{
     if (deepLinkDone.current || !data || !loginRole) return;
@@ -417,14 +462,16 @@ function App() {
   const openTool = k => {
     const guardTrash = () => { if (localModeRef.current) alert('סל המחזור זמין רק כשמחוברים לשרת'); else setShowTrash(true); };
     ({
-      'brands-edit': () => { setSidebar(true); setSbEdit(true); },
+      'brands-edit': () => { setEditMode(true); try{sessionStorage.setItem('ac_editmode','1');}catch(e){} setSidebar(true); },
       brandmgr: () => setBrandMgr(true), findreplace: () => setShowFR(true), xls: () => setShowXls(true),
       bulkmove: () => setShowBulkMove(true), bulkdel: () => setShowBulkDel(true),
+      'edit-toggle': () => toggleEdit(), redo: () => redoAll(), xlsxall: () => expXLS(), legacyimport: () => legacyRef.current && legacyRef.current.click(),
       undo: () => undoAll(), trash: guardTrash, history: () => setShowHistory(true), backup: () => setShowBackup(true),
       quality: () => setShowQuality(true), makat: () => setShowMakatReview(true),
       users: () => setShowUsersMgr(true), pwd: () => setChPwd(true),
       notif: () => setShowNotif(true), news: () => setShowNewsEditor(true), broadcast: () => setShowBroadcast(true),
       tips: () => setShowTipsEdit(true), dashboard: () => setShowDashboard(true),
+      insights: () => setShowGaps(true), activity: () => { setNotifInitTab('activity'); setShowNotif(true); },
     }[k] || (() => {}))();
   };
   // חיפוש והחלפה: מחיל את ההחלפות שנבחרו (גרסה נשמרת בהיסטוריה, ואפשר לבטל)
@@ -456,6 +503,8 @@ function App() {
     setShowUndo({msg, fn: restoreFn});
     setTimeout(() => setShowUndo(null), 8000); // hide snackbar after 8s
   };
+  window.__ROLE__ = loginRole;
+  window.__activity = (type, text) => logAlert(type, text);
   const logAlert  = (type, text) => {
     fbLogAlert({type,text,actor:loginLabel||loginRole}).then(()=>fbGetAlerts().then(setAlerts));
   };
@@ -620,7 +669,7 @@ function App() {
       changedMids.current = new Set(syncAllModels(local).map(x=>x.m.id));
       setLoadErr(false); OFFLINE_ST.fromCache = false;
       setData({...local});                               // אובייקט חדש כדי שהשמירה האוטומטית תרוץ
-      alert('✅ העבודה המקומית הועלתה לשרת');
+      alert('✅ העבודה המקומית הועלתה לשרת'); setTimeout(()=>logAlert('edit','הועלתה עבודה שבוצעה במצב מקומי לשרת'),1500);
     } catch(e) { alert('לא ניתן להתחבר לשרת, העבודה נשארת מקומית ושמורה במחשב.\n('+(e && e.message || e)+')'); }
   };
   const discardLocalMode = () => {
@@ -760,10 +809,18 @@ function App() {
   };
 
   const impFile = e => {
-    const f=e.target.files[0];if(!f)return;
+    const f=e.target.files[0]; e.target.value=''; if(!f)return;
     const r=new FileReader();
-    r.onload=ev=>{try{const d=JSON.parse(ev.target.result);d.brands?.forEach(b=>b.categories?.forEach(c=>c.models?.forEach(m=>changedMids.current.add(m.id))));setData(d);setSel(null);alert('✅ נטען');}catch{alert('❌ שגיאה');}};
-    r.readAsText(f);e.target.value='';
+    r.onload=ev=>{
+      try {
+        const d=validateBackup(JSON.parse(ev.target.result)), s=backupStats(d);
+        if(!confirm('לשחזר את הקטלוג מהקובץ?\n'+s.brands+' מותגים · '+s.models+' דגמים · '+s.parts+' חלקים.\nהקטלוג הנוכחי בשרת יוחלף. נשמרת גרסה בהיסטוריה לפני כן, ואפשר לבטל עם ↶.')) return;
+        try { fbSaveSnapshot(data, loginLabel||loginRole, 'לפני שחזור קובץ גיבוי'); } catch(err) {}
+        syncAllModels(d).forEach(x=>changedMids.current.add(x.m.id));
+        setData(d); setSel(null); logAlert('edit','שוחזר הקטלוג מקובץ גיבוי ('+s.models+' דגמים)'); alert('✅ הקטלוג שוחזר מהקובץ');
+      } catch(err) { alert('לא ניתן לשחזר: '+(err&&err.message||'קובץ לא תקין')); }
+    };
+    r.readAsText(f);
   };
 
   if (!loaded) return(
@@ -790,7 +847,7 @@ function App() {
     </div>
   );
 
-  if (!loginRole) return !sessionTried ? null : <LoginScreen data={data} onLogin={(role,id,label)=>{setLoginRole(role);setLoginLabel(label||role);}}/>;
+  if (!loginRole) return !sessionTried ? null : <LoginScreen data={data} onLogin={(role,id,label)=>{setLoginRole(role);setLoginLabel(label||role);setLoginId(id);}}/>;
 
   const hdrBg = brand?.color || 'var(--primary)';
   const tips  = data.tips&&data.tips.length ? data.tips : DEFAULT_TIPS;
@@ -836,10 +893,12 @@ function App() {
 
           {/* end (left): save state + main menu */}
           <div className="hdr-zone hdr-end">
+            {editor&&<button className={'hdr-btn hdr-edit tt tt-hdr'+(editing?' on':'')} data-tt={editing?'סיום מצב עריכה':'כניסה למצב עריכה'} aria-pressed={editing} aria-label={editing?'סיום מצב עריכה':'כניסה למצב עריכה'} onClick={toggleEdit}><Ic n="edit" s={16}/><span className="hdr-edit-lbl">{editing?'סיום עריכה':'עריכה'}</span></button>}
             {editor&&<SaveBadge status={saving} savedAt={savedAt} err={saveErr} onRetry={()=>{runSave();}}/>}
+          {editor&&others.length>0&&<span className="badge hdr-presence" title={others.map(o=>o.label+(o.mname?' · '+o.mname:'')).join('\n')}><i className="pres-dot"/>{others.map(o=>o.label).join(', ')}{others.length===1&&others[0].mname?' · '+others[0].mname:''}</span>}
           {editor&&<><button className="hdr-btn hdr-undo tt tt-hdr" data-tt="ביטול פעולה אחרונה (Ctrl+Z)" aria-label="ביטול פעולה אחרונה" disabled={!histPast.current.length} onClick={undoAll} style={{fontSize:17}}>↶</button><button className="hdr-btn hdr-undo tt tt-hdr" data-tt="ביצוע מחדש (Ctrl+Y)" aria-label="ביצוע מחדש" disabled={!histFuture.current.length} onClick={redoAll} style={{fontSize:17}}>↷</button></>}
           <div className="menu-wrap">
-            <button onClick={()=>setMenuOpen(v=>!v)} className={'hdr-btn tt tt-hdr tt-l'+(menuOpen?' on':'')} data-tt="תפריט ראשי: השוואה, סל, מצב כהה ועוד" aria-label="תפריט"><Ic n="dots" s={19}/></button>
+            <button onClick={()=>setMenuOpen(v=>!v)} className={'hdr-btn tt tt-hdr tt-l'+(menuOpen?' on':'')} data-tt="תפריט ראשי: השוואה, סל, מצב כהה ועוד" aria-label="תפריט"><Ic n="dots" s={19}/>{editor&&notifCount>0&&<i className="notif-dot" aria-hidden="true"/>}</button>
             {menuOpen&&<MenuHost mob={isMob}>
               <div className="menu-scrim" onClick={()=>setMenuOpen(false)} style={{position:'fixed',inset:0,zIndex:240}}/>
               <div className="menu-panel" dir="rtl" style={{left:0,minWidth:250}}>
@@ -847,8 +906,8 @@ function App() {
                 {sel&&<button className="menu-item" onClick={()=>{goBack();setMenuOpen(false);}}><span className="ic"><Ic n="back" s={17}/></span>חזור אחורה</button>}
                 <button className="menu-item" onClick={()=>{setShowCompare(true);setMenuOpen(false);}}><span className="ic"><Ic n="compare" s={17}/></span>השוואת דגמים{compareList.length>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({compareList.length})</span>}</button>
                 <button className="menu-item" onClick={()=>{setShowCart(true);setMenuOpen(false);}}><span className="ic"><Ic n="cart" s={17}/></span>סל חלקים{cart.length>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({cart.length})</span>}</button>
-                <button className="menu-item" onClick={()=>{setShowHelp(true);setMenuOpen(false);}}><span className="ic"><Ic n="help" s={17}/></span>מדריך שימוש</button>
                 {editor&&<button className="menu-item" onClick={()=>{openNotif();setMenuOpen(false);}}><span className="ic"><Ic n="bell" s={17}/></span>התראות{notifCount>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({notifCount})</span>}</button>}
+                <button className="menu-item" onClick={()=>{setShowHelp(true);setMenuOpen(false);}}><span className="ic"><Ic n="help" s={17}/></span>מדריך שימוש</button>
                 <div className="menu-divider"/>
                 <div className="menu-label">תצוגה</div>
                 <button className="menu-item" onClick={()=>{toggleDark();}}><span className="ic"><Ic n={dark?'sun':'moon'} s={17}/></span>{dark?'מצב בהיר':'מצב כהה'}</button>
@@ -856,49 +915,16 @@ function App() {
                 {typeof canInstallApp==='function'&&canInstallApp()&&<button className="menu-item" onClick={()=>{installApp();setMenuOpen(false);}}><span className="ic"><Ic n="phone" s={17}/></span>התקנה כאפליקציה</button>}
                 {editor&&<>
                 <div className="menu-divider"/>
-                <div className="menu-label">עריכה</div>
+                <div className="menu-label">ניהול</div>
+                <button className="menu-item" onClick={()=>{toggleEdit();setMenuOpen(false);}}><span className="ic"><Ic n="edit" s={17}/></span>{editing?'סיום מצב עריכה':'כניסה למצב עריכה'}{editing&&<span className="badge" style={{marginInlineStart:8,background:'var(--primary-light)',color:'var(--primary)'}}>פעיל</span>}</button>
                 <button className="menu-item" onClick={()=>{setShowHub(true);setMenuOpen(false);}}><span className="ic"><Ic n="settings" s={17}/></span>מרכז ניהול</button>
-                <button className="menu-item" onClick={()=>{setShowFR(true);setMenuOpen(false);}}><span className="ic"><Ic n="search" s={17}/></span>חיפוש והחלפה בקטלוג</button>
                 <button className="menu-item" disabled={!histPast.current.length} onClick={()=>{undoAll();setMenuOpen(false);}}><span className="ic" style={{fontSize:17,lineHeight:1}}>↶</span>ביטול פעולה אחרונה{histPast.current.length?` (${histPast.current.length})`:''}</button>
                 <button className="menu-item" disabled={!histFuture.current.length} onClick={()=>{redoAll();setMenuOpen(false);}}><span className="ic" style={{fontSize:17,lineHeight:1}}>↷</span>ביצוע מחדש{histFuture.current.length?` (${histFuture.current.length})`:''}</button>
-                <button className="menu-item" onClick={()=>{setShowXls(true);setMenuOpen(false);}}><span className="ic"><Ic n="import" s={17}/></span>ייבוא מ-Excel</button>
-                {!admin&&<>
-                <button className="menu-item" onClick={()=>{setShowNewsEditor(true);setMenuOpen(false);}}><span className="ic"><Ic n="news" s={17}/></span>עריכת חדשות</button>
-                <button className="menu-item" onClick={()=>{setShowBroadcast(true);setMenuOpen(false);}}><span className="ic"><Ic n="megaphone" s={17}/></span>שליחת הודעת מערכת</button>
-                <button className="menu-item" onClick={()=>{setShowDashboard(true);setMenuOpen(false);}}><span className="ic"><Ic n="chart" s={17}/></span>דשבורד</button>
-                </>}
-                </>}
-                {admin&&<>
-                <div className="menu-divider"/>
-                <div className="menu-label">ניהול</div>
-                  <button className="menu-item" onClick={()=>{setBrandMgr(true);setMenuOpen(false);}}><span className="ic"><Ic n="settings" s={17}/></span>ניהול מותגים</button>
-                  <button className="menu-item" onClick={()=>{setShowUsersMgr(true);setMenuOpen(false);}}><span className="ic"><Ic n="users" s={17}/></span>ניהול משתמשים</button>
-                  <button className="menu-item" onClick={()=>{setChPwd(true);setMenuOpen(false);}}><span className="ic"><Ic n="key" s={17}/></span>שינוי סיסמה</button>
-                  <button className="menu-item" onClick={()=>{setShowDashboard(true);setMenuOpen(false);}}><span className="ic"><Ic n="chart" s={17}/></span>דשבורד</button>
-                {admin&&<button className="menu-item" onClick={()=>{setShowMakatReview(true);setMenuOpen(false);}}><span className="ic"><Ic n="checkc" s={17}/></span>בדיקת מק"טים</button>}
-                {admin&&<button className="menu-item" onClick={()=>{setShowQuality(true);setMenuOpen(false);}}><span className="ic"><Ic n="chart" s={17}/></span>בדיקת איכות נתונים</button>}
-                {admin&&<button className="menu-item" onClick={()=>{if(localModeRef.current){alert('סל המחזור זמין רק כשמחוברים לשרת');}else setShowTrash(true);setMenuOpen(false);}}><span className="ic"><Ic n="trash" s={17}/></span>סל מחזור</button>}
-                <div className="menu-divider"/>
-                <div className="menu-label">תוכן</div>
-                  <button className="menu-item" onClick={()=>{setShowNewsEditor(true);setMenuOpen(false);}}><span className="ic"><Ic n="news" s={17}/></span>עריכת חדשות</button>
-                  <button className="menu-item" onClick={()=>{setShowBroadcast(true);setMenuOpen(false);}}><span className="ic"><Ic n="megaphone" s={17}/></span>הודעת מערכת</button>
-                  <button className="menu-item" onClick={()=>{setShowHistory(true);fbGetHist().then(setHistData);setMenuOpen(false);}}><span className="ic"><Ic n="history" s={17}/></span>היסטוריה / גרסאות</button>
-                <div className="menu-divider"/>
-                <div className="menu-label">גיבוי וייצוא</div>
-                  <button className="menu-item" onClick={()=>{expXLS();setMenuOpen(false);}}><span className="ic"><Ic n="sheet" s={17}/></span>ייצוא ל-Excel</button>
-                  <button className="menu-item" onClick={()=>{setShowBackup(true);setMenuOpen(false);}}><span className="ic"><Ic n="save" s={17}/></span>גיבוי ועבודה במחשב</button>
-                  <button className="menu-item" onClick={()=>{expJSON();setMenuOpen(false);}}><span className="ic"><Ic n="save" s={17}/></span>ייצוא גיבוי (JSON)</button>
-                  <label className="menu-item" style={{cursor:'pointer'}}>
-                    <span className="ic"><Ic n="folder" s={17}/></span>ייבוא גיבוי (JSON)
-                    <input type="file" accept=".json" onChange={e=>{impFile(e);setMenuOpen(false);}} style={{display:'none'}}/>
-                  </label>
-                <div className="menu-divider"/>
-                <div className="menu-label">פעולות גורפות</div>
-                  <button className="menu-item" onClick={()=>{setShowBulkMove(true);setMenuOpen(false);}}><span className="ic"><Ic n="shuffle" s={17}/></span>העברה גורפת</button>
-                  <button className="menu-item danger" onClick={()=>{setShowBulkDel(true);setMenuOpen(false);}}><span className="ic"><Ic n="trash" s={17}/></span>מחיקה גורפת</button>
                 </>}
                 <div className="menu-divider"/>
-                <button className="menu-item danger" onClick={async()=>{setMenuOpen(false);const saved=await flushSave();if(!saved&&!confirm('השינויים האחרונים עדיין לא נשמרו בשרת. לצאת בכל זאת? השינויים האלה יאבדו.'))return;clearSession();setLoginRole(null);setSel(null);setSidebar(false);}}><span className="ic"><Ic n="power" s={17}/></span>יציאה מהמערכת</button>
+                <div className="menu-label">חשבון</div>
+                  {admin&&<button className="menu-item" onClick={()=>{setChPwd(true);setMenuOpen(false);}}><span className="ic"><Ic n="key" s={17}/></span>שינוי סיסמה</button>}
+                <button className="menu-item danger" onClick={async()=>{setMenuOpen(false);const saved=await flushSave();if(!saved&&!confirm('השינויים האחרונים עדיין לא נשמרו בשרת. לצאת בכל זאת? השינויים האלה יאבדו.'))return;clearSession();setEditMode(false);try{sessionStorage.removeItem('ac_editmode');}catch(e){}setLoginRole(null);setSel(null);setSidebar(false);}}><span className="ic"><Ic n="power" s={17}/></span>יציאה מהמערכת</button>
               </div>
             </MenuHost>}
           </div>
@@ -923,6 +949,7 @@ function App() {
           </div>
         )}
       </header>
+      {editing&&<div className="edit-banner" role="status"><span>✏️ <b>מצב עריכה</b></span><span className="eb-sub">שינויים נשמרים אוטומטית · אפשר לבטל עם ↶</span><button onClick={toggleEdit}>סיום עריכה</button></div>}
       {localMode&&<LocalModeBanner info={localInfo} saving={saving} onSaveNow={()=>runSave()} onOpen={()=>setShowBackup(true)}/>}
       {((loadErr&&!localMode)||saving==='error')&&(
         <div className="save-banner" role="alert">
@@ -939,7 +966,7 @@ function App() {
       <NewsTicker items={newsItems}/>
 
       {/* Tips — below news ticker */}
-      <TipsBar tips={tips} canEdit={editor} onEdit={()=>setShowTipsEdit(true)}/>
+      <TipsBar tips={tips} canEdit={editing} onEdit={()=>setShowTipsEdit(true)}/>
 
       {/* Breadcrumb — always know where you are */}
       {model&&(
@@ -972,15 +999,15 @@ function App() {
                 {sidebarFilter&&<button onClick={()=>setSidebarFilter('')} style={{position:'absolute',left:6,top:'50%',transform:'translateY(-50%)',background:'none',border:'none',cursor:'pointer',color:'#999',fontSize:13}}>✕</button>}
               </div>
             </div>
-            {editor&&(
+            {editing&&(
               <div className="sb-tools">
-                <button className={'sb-tool'+(sbEdit?' on':'')} onClick={()=>setSbEdit(v=>!v)} aria-pressed={sbEdit}><Ic n="edit" s={15}/>{sbEdit?'סיום עריכה':'עריכה'}</button>
+                <button className="sb-tool" onClick={()=>setShowHub(true)}><Ic n="settings" s={15}/>מרכז ניהול</button>
                 {admin&&<button className="sb-tool" onClick={()=>{ if(localModeRef.current){alert('סל המחזור זמין רק כשמחוברים לשרת');} else setShowTrash(true); }}><Ic n="trash" s={15}/>סל מחזור</button>}
               </div>
             )}
             <div style={{flex:1,overflowY:'auto'}}>
-              {data.brands.filter(b=>editor||!b.hidden).map(b=>(
-                <SidebarBrand key={b.id} openReq={openBrandReq} brand={b} brandPos={{first:data.brands[0]?.id===b.id,last:data.brands[data.brands.length-1]?.id===b.id}} editMode={sbEdit} onMoveBrand={dir=>moveBrandPos(b.id,dir)} onMoveCat={(cid,dir)=>moveCatPos(b.id,cid,dir)} onMoveSub={(cid,scid,dir)=>moveSubPos(b.id,cid,scid,dir)} onMoveModel={(cid,scid,mid,dir)=>moveModelPos(b.id,cid,scid,mid,dir)} sel={sel} editor={editor} admin={admin} canSeeHidden={editor}
+              {data.brands.filter(b=>editing||!b.hidden).map(b=>(
+                <SidebarBrand key={b.id} openReq={openBrandReq} brand={b} brandPos={{first:data.brands[0]?.id===b.id,last:data.brands[data.brands.length-1]?.id===b.id}} editMode={editing} onMoveBrand={dir=>moveBrandPos(b.id,dir)} onMoveCat={(cid,dir)=>moveCatPos(b.id,cid,dir)} onMoveSub={(cid,scid,dir)=>moveSubPos(b.id,cid,scid,dir)} onMoveModel={(cid,scid,mid,dir)=>moveModelPos(b.id,cid,scid,mid,dir)} sel={sel} editor={editing} admin={admin&&editing} canSeeHidden={editing}
                   favorites={favorites} onToggleFav={toggleFav} onNav={nav}
                   sidebarFilter={sidebarFilter}
                   compareList={compareList}
@@ -1063,12 +1090,12 @@ function App() {
         <main className="app-main" style={{flex:1,overflowY:'auto',padding:14,paddingBottom:44}}>
           <div key={model?model.id:'home'} className="page-in">
           {!model
-            ?<HomeScreen data={data} onNav={nav} recent={recent} favorites={favorites} onToggleFav={toggleFav} loginRole={loginRole} reports={reports} techRequests={techRequests} alerts={alerts}
+            ?<HomeScreen data={data} onNav={nav} recent={recent} favorites={favorites} onToggleFav={toggleFav} loginRole={editing?loginRole:'viewer'} reports={reports} techRequests={techRequests} alerts={alerts}
                 onOpenSidebar={()=>setSidebar(true)} onOpenBrand={bid=>{setSidebar(true);setOpenBrandReq({id:bid,n:Date.now()});}}
-                query={query} setQuery={setQuery} results={results} canSeeHidden={editor}/>
+                query={query} setQuery={setQuery} results={results} canSeeHidden={editing}/>
             :<ModelView
                 key={model.id} brand={brand} cat={cat} model={model}
-                editor={editor} admin={admin} viewer={viewer} hq={sel?.hq||''}
+                editor={editing} admin={admin&&editing} viewer={asViewer} hq={sel?.hq||''}
                 data={data} favorites={favorites} onToggleFav={toggleFav} loginRole={loginRole}
                 partsDisclaimer={partsDisclaimer}
                 onUpdateDisclaimer={v=>mut(d=>({...d,partsDisclaimer:v}))}
@@ -1142,7 +1169,9 @@ function App() {
       {/* PANELS */}
       {showCart     &&<CartPanel cart={cart} data={data} onRemove={removeFromCart} onClear={clearCart} onClose={()=>setShowCart(false)} waDefaults={data.waDefaults||['nameHe','tadPn']}/>}
       {showCompare  &&<ComparePanel compareList={compareList} data={data} onClose={()=>setShowCompare(false)} onRemove={mid=>setCompareList(p=>p.filter(x=>x.mid!==mid))}/>}
-      {showHub&&editor&&<ManagementHub role={loginRole} data={data} saving={saving} localMode={localMode} counts={{open:unresolvedCount+unresolvedTech}} onOpen={openTool} onClose={()=>setShowHub(false)}/>}
+      <input type="file" accept=".json" ref={legacyRef} onChange={impFile} style={{display:'none'}} aria-hidden="true"/>
+      {showHub&&editor&&<ManagementHub role={loginRole} data={data} saving={saving} localMode={localMode} editing={editing} canUndo={histPast.current.length>0} canRedo={histFuture.current.length>0} counts={{open:unresolvedCount+unresolvedTech}} onOpen={openTool} onClose={()=>setShowHub(false)}/>}
+      {showGaps&&admin&&<SearchGapsModal onClose={()=>setShowGaps(false)}/>}
       {showFR&&editor&&<FindReplaceModal data={data} currentSel={sel} onApply={applyFindReplace} onOpen={(b,c,m)=>nav(b,c,m)} onClose={()=>setShowFR(false)}/>}
       {showBackup&&admin&&<BackupModal data={data} onClose={()=>setShowBackup(false)} localActive={localMode} localInfo={localInfo} onStartLocal={startLocalMode} onPickFile={pickLocalFile} onSaveNow={()=>runSave()} onUploadToServer={uploadLocalToServer} onDiscardLocal={discardLocalMode}/>}
       {showTrash&&admin&&<TrashModal onClose={()=>setShowTrash(false)} onRestore={restoreFromTrash}/>}
@@ -1165,7 +1194,7 @@ function App() {
       {showDashboard&&<DashboardModal data={data} onClose={()=>setShowDashboard(false)}/>}
       {showNewsEditor&&<NewsEditorModal onClose={()=>{setShowNewsEditor(false);fbGetNews().then(docs=>setNewsItems(docs.map(d=>d.text)));}}/>}
       {showBroadcast&&<BroadcastModal currentMsg={data.systemMsg||''} onClose={()=>setShowBroadcast(false)}/>}
-      {showUsersMgr &&<UsersManagerModal data={data} onSave={users=>{mut(d=>({...d,users}));setShowUsersMgr(false);alert('✅ המשתמשים עודכנו');}} onClose={()=>setShowUsersMgr(false)}/>}
+      {showUsersMgr &&<UsersManagerModal data={data} onSave={users=>{mut(d=>({...d,users}));setShowUsersMgr(false);logAlert('user','עודכנו משתמשים והרשאות ('+users.length+' משתמשים)');alert('✅ המשתמשים עודכנו');}} onClose={()=>setShowUsersMgr(false)}/>}
 
       {showHistory&&(
         <Modal onClose={()=>setShowHistory(false)} title="📋 לוג פעילות" wide>

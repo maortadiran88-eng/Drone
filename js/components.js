@@ -565,6 +565,8 @@ function NotificationsPanel({missingAlerts,reports,techRequests,alerts,data,onNa
   const unresolvedTech=techRequests.filter(r=>!r.resolved);
 
   const[tab,setTab]=useState(initialTab||'missing');
+  const[af,setAf]=useState('');
+  const[aq,setAq]=useState('');
   const tabs=[
     ['missing',`⚠️ שדות חסרים (${activeMissing.length}${dismissedCount>0?` / ${missingAlerts.length}` :''})`],
     ['reports',`🔴 שגיאות (${unresolved.length})`],
@@ -646,17 +648,29 @@ function NotificationsPanel({missingAlerts,reports,techRequests,alerts,data,onNa
           ))}
         </div>
       )}
-      {tab==='activity'&&(
-        <div style={{maxHeight:'55vh',overflowY:'auto'}}>
-          {!alerts.length&&<div style={{textAlign:'center',color:'var(--sub)',padding:30}}>אין פעולות עדיין</div>}
-          {alerts.map((a,i)=>(
-            <div key={a.id||i} style={{display:'flex',gap:10,padding:'9px 12px',borderRadius:8,background:a.type==='delete'?'#ffebee':'#e8f5e9',marginBottom:6,alignItems:'center'}}>
-              <span style={{fontSize:16,flexShrink:0}}>{a.type==='delete'?'🗑':'➕'}</span>
-              <div style={{flex:1}}><div style={{fontSize:13,color:'var(--text)',fontWeight:'500'}}>{a.text}</div><div style={{fontSize:11,color:'var(--sub)'}}>{a.ts} · {a.actor||'?'}</div></div>
-            </div>
-          ))}
-        </div>
-      )}
+      {tab==='activity'&&(()=>{
+        const ICON={delete:'🗑',add:'➕',edit:'✏️',user:'👤',backup:'💾'}, COL={delete:'var(--red-bg)',user:'var(--orange-bg)'};
+        const actors=[...new Set(alerts.map(a=>a.actor).filter(Boolean))];
+        const shown=alerts.filter(a=>(!af||a.actor===af)&&(!aq||(a.text||'').includes(aq)));
+        return(
+        <div>
+          <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8,alignItems:'center'}}>
+            <input value={aq} onChange={e=>setAq(e.target.value)} placeholder="חיפוש בפעולות…" style={{flex:'1 1 140px',minWidth:120,padding:'7px 10px',borderRadius:10,border:'1px solid var(--border2)',background:'var(--card)',color:'var(--text)',fontFamily:'inherit',fontSize:13}}/>
+            {actors.length>1&&<>
+              <button className={'btn btn-sm '+(!af?'btn-primary':'btn-secondary')} onClick={()=>setAf('')}>הכל</button>
+              {actors.map(x=><button key={x} className={'btn btn-sm '+(af===x?'btn-primary':'btn-secondary')} onClick={()=>setAf(x)}>{x}</button>)}
+            </>}
+          </div>
+          <div style={{maxHeight:'50vh',overflowY:'auto'}}>
+            {!shown.length&&<div style={{textAlign:'center',color:'var(--sub)',padding:30}}>{alerts.length?'אין פעולות מתאימות':'אין פעולות עדיין'}</div>}
+            {shown.map((a,i)=>(
+              <div key={a.id||i} style={{display:'flex',gap:10,padding:'9px 12px',borderRadius:10,background:COL[a.type]||'var(--card2)',border:'1px solid var(--border)',marginBottom:6,alignItems:'center'}}>
+                <span style={{fontSize:16,flexShrink:0}}>{ICON[a.type]||'•'}</span>
+                <div style={{flex:1}}><div style={{fontSize:13,color:'var(--text)',fontWeight:'500'}}>{a.text}</div><div style={{fontSize:11,color:'var(--sub)'}}>{a.ts} · {a.actor||'?'}</div></div>
+              </div>
+            ))}
+          </div>
+        </div>);})()}
       {tab==='dupes'&&(
         <div style={{maxHeight:'55vh',overflowY:'auto'}}>
           {!duplicateNames.length&&<div style={{textAlign:'center',color:'#4caf50',padding:30,fontSize:14}}>✅ אין דגמים עם שם זהה!</div>}

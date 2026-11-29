@@ -180,6 +180,11 @@ function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,dat
     };
     return results.map((r,i)=>({r,i,s:score(r)})).sort((a,b)=>a.s-b.s||a.i-b.i).map(x=>x.r);
   },[results,query]);
+  // חיפוש של צופה בלי אף תוצאה: נספר כדי שהמנהלים יידעו מה חסר בקטלוג
+  useEffect(()=>{
+    const q=query.trim(); if(!open||q.length<3||results.length||window.__ROLE__!=='viewer') return;
+    const t=setTimeout(()=>{ try{ fbTrackMiss(q); }catch(e){} },1500); return ()=>clearTimeout(t);
+  },[query,open,results.length]);
   if(!open) return null;
   const list = query.trim() ? ranked.slice(0,40) : recents;
   const RQ_KEY='ac_recent_q';

@@ -1055,6 +1055,32 @@ html.lite .pc3,html.lite .dg-card,html.lite .pk-card,html.lite .cp-row,html.lite
 @media (max-width:360px){.pc3-nums{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.sb-aside,.sb-aside.open,.menu-panel{transition:none;animation:none}}
 
+.hdr-btn{position:relative}
+.notif-dot{position:absolute;top:6px;inset-inline-end:6px;width:9px;height:9px;border-radius:50%;background:var(--red);box-shadow:0 0 0 2px var(--card)}
+
+/* ─── מצב עריכה (מתג גלובלי) ─── */
+.hdr-edit{gap:6px}
+.hdr-edit .hdr-edit-lbl{display:none;font:700 12.5px/1 inherit;font-family:inherit}
+@media (min-width:721px){.hdr-edit{padding-inline:12px;width:auto}.hdr-edit .hdr-edit-lbl{display:inline}}
+.hdr-edit.on{background:var(--grad-brand)!important;color:#fff!important}
+.dark .hdr-edit.on{color:#04141a!important}
+.edit-banner{display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:13px;background:var(--primary-light);color:var(--primary);border-bottom:1px solid var(--border)}
+.edit-banner .eb-sub{flex:1;opacity:.8;font-size:12px}
+.edit-banner button{border:0;border-radius:999px;padding:6px 14px;font:700 12.5px/1 inherit;font-family:inherit;cursor:pointer;background:var(--grad-brand);color:#fff;white-space:nowrap}
+.dark .edit-banner button{color:#04141a}
+@media (max-width:720px){.edit-banner .eb-sub{display:none}.edit-banner span:first-child{flex:1}}
+.hub-quick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.hub-q{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid var(--border2);background:var(--card2);color:var(--text);font:600 13px/1 inherit;font-family:inherit;cursor:pointer}
+.hub-q:hover:not([disabled]){border-color:var(--cyan)}
+.hub-q.on{background:var(--grad-brand);color:#fff;border-color:transparent}
+.dark .hub-q.on{color:#04141a}
+.hub-q[disabled]{opacity:.4;cursor:default}
+
+/* ─── נוכחות מנהל נוסף ─── */
+.hdr-presence{display:none;align-items:center;gap:6px;background:var(--primary-light);color:var(--primary);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pres-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.25);flex-shrink:0}
+@media (min-width:721px){.hdr-presence{display:inline-flex}}
+
 /* ─── ביטול / ביצוע מחדש ─── */
 .menu-item[disabled]{opacity:.42;pointer-events:none}
 .hdr-undo{display:none}
@@ -1138,6 +1164,6 @@ html.tech .air-canvas{display:none}
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
 </script>
-<script src="dist/app.js?v=20261126044807"></script>
+<script src="dist/app.js?v=20261128154505"></script>
 </body>
 </html>

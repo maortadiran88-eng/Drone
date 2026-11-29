@@ -305,7 +305,7 @@ async function fbLogAlert(e) {
 }
 async function fbGetAlerts() {
   try {
-    const s = await db.collection('alerts').orderBy('ts','desc').limit(100).get();
+    const s = await db.collection('alerts').orderBy('ts','desc').limit(300).get();
     return s.docs.map(d=>({id:d.id,...d.data(),ts:d.data().ts?.toDate?.()?.toLocaleString('he-IL')||''}));
   } catch { return []; }
 }

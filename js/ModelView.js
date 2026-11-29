@@ -90,17 +90,20 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
   const bulkSet = (patch, label) => {
     const n = selRows.size; onUpdate({parts: model.parts.map(p => selRows.has(p.id) ? {...p, ...patch} : p)});
     setShowBulk(false); clearRows(); alert('✅ ' + label + ' (' + n + ' חלקים). אפשר לבטל עם ↶');
+    window.__activity && window.__activity('edit', label + ': ' + n + ' חלקים בדגם ' + model.name + ' (' + brand.name + ')');
   };
   const bulkDelete = () => {
     const n = selRows.size;
     if (!confirm('למחוק ' + n + ' חלקים מהדגם "' + model.name + '"?\nאפשר לבטל מיד עם ↶ (תפריט ⋮ ← ביטול פעולה אחרונה, או Ctrl+Z).')) return;
     onUpdate({parts: model.parts.filter(p => !selRows.has(p.id))});
     setShowBulk(false); clearRows(); alert('נמחקו ' + n + ' חלקים. אפשר לבטל עם ↶');
+    window.__activity && window.__activity('delete', 'נמחקו ' + n + ' חלקים מהדגם ' + model.name + ' (' + brand.name + ')');
   };
   const bulkDuplicate = () => {
     const n = selRows.size, out = [];
     model.parts.forEach(p => { out.push(p); if (selRows.has(p.id)) out.push({...p, id: gid(), values: {...p.values}}); });
     onUpdate({parts: out}); setShowBulk(false); clearRows(); alert('✅ שוכפלו ' + n + ' שורות');
+    window.__activity && window.__activity('add', 'שוכפלו ' + n + ' חלקים בדגם ' + model.name + ' (' + brand.name + ')');
   };
   const bulkMoveStart = () => { setShowBulk(false); setMoveMode(true); setShowCopySel(true); };
   const moveRow = (id, dir) => {
@@ -745,7 +748,7 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
 
       {showMove     && <MoveModal      data={data} currentBid={brand.id} currentCid={cat.id} onMove={onMove} onClose={()=>setShowMove(false)}/>}
       {showCopy     && <CopyPartsModal data={data} currentMid={model.id} onCopy={onCopyPartsFrom} onClose={()=>setShowCopy(false)}/>}
-      {showCopySel  && <CopySelectedModal data={data} count={selRows.size} currentMid={model.id} onCopy={(tb,tc,tm,skip)=>{onCopySelectedTo(tb,tc,tm,model.parts.filter(p=>selRows.has(p.id)),model.columns,skip);if(moveMode)onUpdate({parts:model.parts.filter(p=>!selRows.has(p.id))});setMoveMode(false);clearRows();}} onClose={()=>{setShowCopySel(false);setMoveMode(false);}}/>}
+      {showCopySel  && <CopySelectedModal data={data} count={selRows.size} currentMid={model.id} onCopy={(tb,tc,tm,skip)=>{onCopySelectedTo(tb,tc,tm,model.parts.filter(p=>selRows.has(p.id)),model.columns,skip);if(moveMode){onUpdate({parts:model.parts.filter(p=>!selRows.has(p.id))});window.__activity&&window.__activity('edit','הועברו '+selRows.size+' חלקים מהדגם '+model.name+' ('+brand.name+')');}setMoveMode(false);clearRows();}} onClose={()=>{setShowCopySel(false);setMoveMode(false);}}/>}
       {showBulk && editor && <Modal onClose={()=>setShowBulk(false)} title={'פעולות על '+selRows.size+' חלקים נבחרים'}>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:10}}>
           <button className="btn btn-secondary" onClick={()=>bulkSet({hidden:true},'הוסתרו מצופים')}>🙈 הסתר מצופים</button>
