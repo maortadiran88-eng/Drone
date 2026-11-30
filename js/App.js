@@ -67,6 +67,8 @@ function App() {
   const [localInfo,      setLocalInfo]      = useState(null);
   const [showBackup,     setShowBackup]     = useState(false);
   const [showFR,         setShowFR]         = useState(false);
+  const [showAsst,       setShowAsst]       = useState(false);
+  const [asstInit,       setAsstInit]       = useState('');
   const [showHub,        setShowHub]        = useState(false);
   const legacyRef = useRef(null);
   const localModeRef = useRef(false);
@@ -883,6 +885,7 @@ function App() {
               <button onClick={goHome} className="hdr-btn tt tt-hdr" data-tt="חזרה למסך הבית" aria-label="מסך הבית"><Ic n="home" s={18}/></button>
             </>)}
             <button onClick={()=>setPaletteOpen(true)} className="hdr-btn tt tt-hdr" data-tt="חיפוש בכל הקטלוג (Ctrl+K)" aria-label="חיפוש"><Ic n="search" s={18}/></button>
+            <button onClick={()=>{setAsstInit('');setShowAsst(true);}} className="hdr-btn hdr-asst tt tt-hdr" data-tt="עוזר הקטלוג: שאלו בעברית וקבלו תשובה מהקטלוג" aria-label="עוזר הקטלוג"><Ic n="msg" s={18}/></button>
           </div>
 
           {/* centre: title + date & time */}
@@ -906,6 +909,7 @@ function App() {
                 {sel&&<button className="menu-item" onClick={()=>{goBack();setMenuOpen(false);}}><span className="ic"><Ic n="back" s={17}/></span>חזור אחורה</button>}
                 <button className="menu-item" onClick={()=>{setShowCompare(true);setMenuOpen(false);}}><span className="ic"><Ic n="compare" s={17}/></span>השוואת דגמים{compareList.length>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({compareList.length})</span>}</button>
                 <button className="menu-item" onClick={()=>{setShowCart(true);setMenuOpen(false);}}><span className="ic"><Ic n="cart" s={17}/></span>סל חלקים{cart.length>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({cart.length})</span>}</button>
+                <button className="menu-item" onClick={()=>{setAsstInit('');setShowAsst(true);setMenuOpen(false);}}><span className="ic"><Ic n="msg" s={17}/></span>עוזר הקטלוג</button>
                 {editor&&<button className="menu-item" onClick={()=>{openNotif();setMenuOpen(false);}}><span className="ic"><Ic n="bell" s={17}/></span>התראות{notifCount>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({notifCount})</span>}</button>}
                 <button className="menu-item" onClick={()=>{setShowHelp(true);setMenuOpen(false);}}><span className="ic"><Ic n="help" s={17}/></span>מדריך שימוש</button>
                 <div className="menu-divider"/>
@@ -1088,7 +1092,7 @@ function App() {
         <main className="app-main" style={{flex:1,overflowY:'auto',padding:14,paddingBottom:44}}>
           <div key={model?model.id:'home'} className="page-in">
           {!model
-            ?<HomeScreen data={data} onNav={nav} recent={recent} favorites={favorites} onToggleFav={toggleFav} loginRole={editing?loginRole:'viewer'} reports={reports} techRequests={techRequests} alerts={alerts}
+            ?<HomeScreen onAsk={()=>{setAsstInit('');setShowAsst(true);}} data={data} onNav={nav} recent={recent} favorites={favorites} onToggleFav={toggleFav} loginRole={editing?loginRole:'viewer'} reports={reports} techRequests={techRequests} alerts={alerts}
                 onOpenSidebar={()=>setSidebar(true)} onOpenBrand={bid=>{setSidebar(true);setOpenBrandReq({id:bid,n:Date.now()});}}
                 query={query} setQuery={setQuery} results={results} canSeeHidden={editing}/>
             :<ModelView
@@ -1157,7 +1161,7 @@ function App() {
       )}
 
       {/* COMMAND PALETTE + MOBILE TAB BAR */}
-      <CommandPalette open={paletteOpen} onClose={()=>{setPaletteOpen(false);setQuery('');}}
+      <CommandPalette onAsk={q=>{setPaletteOpen(false);setQuery('');setAsstInit(q);setShowAsst(true);}} open={paletteOpen} onClose={()=>{setPaletteOpen(false);setQuery('');}}
         query={query} setQuery={setQuery} results={results} recent={recent} data={data} canSeeHidden={editor}
         onSelect={r=>nav(r.b.id,r.c.id,r.m.id,query)}/>
       <BottomNav isHome={!model} browseOpen={sidebar}
@@ -1169,6 +1173,7 @@ function App() {
       {showCompare  &&<ComparePanel compareList={compareList} data={data} onClose={()=>setShowCompare(false)} onRemove={mid=>setCompareList(p=>p.filter(x=>x.mid!==mid))}/>}
       <input type="file" accept=".json" ref={legacyRef} onChange={impFile} style={{display:'none'}} aria-hidden="true"/>
       {showHub&&editor&&<ManagementHub role={loginRole} data={data} saving={saving} localMode={localMode} editing={editing} canUndo={histPast.current.length>0} canRedo={histFuture.current.length>0} counts={{open:unresolvedCount+unresolvedTech}} onOpen={openTool} onClose={()=>setShowHub(false)}/>}
+      {showAsst&&<AssistantPanel data={data} canSeeHidden={editing} role={loginRole} init={asstInit} onOpen={(b,c,m,hq)=>{setShowAsst(false);nav(b,c,m,hq||'');}} onSearch={q=>{setShowAsst(false);setQuery(q);setPaletteOpen(true);}} onClose={()=>setShowAsst(false)}/>}
       {showGaps&&admin&&<SearchGapsModal onClose={()=>setShowGaps(false)}/>}
       {showFR&&editor&&<FindReplaceModal data={data} currentSel={sel} onApply={applyFindReplace} onOpen={(b,c,m)=>nav(b,c,m)} onClose={()=>setShowFR(false)}/>}
       {showBackup&&admin&&<BackupModal data={data} onClose={()=>setShowBackup(false)} localActive={localMode} localInfo={localInfo} onStartLocal={startLocalMode} onPickFile={pickLocalFile} onSaveNow={()=>runSave()} onUploadToServer={uploadLocalToServer} onDiscardLocal={discardLocalMode}/>}

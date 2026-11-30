@@ -152,7 +152,7 @@ function Hl({text,q}){
   return <>{t.slice(0,i)}<mark className="hl">{t.slice(i,i+k.length)}</mark>{t.slice(i+k.length)}</>;
 }
 
-function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,data,canSeeHidden}){
+function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,data,canSeeHidden,onAsk}){
   const inRef = useRef(null);
   const [act,setAct] = useState(0);
   useEffect(()=>{ if(open){ setAct(0); setTimeout(()=>inRef.current&&inRef.current.focus(),30); } },[open]);
@@ -217,6 +217,7 @@ function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,dat
             <div className="cp-empty">
               <div className="cp-empty-ic"><Ic n="search" s={30}/></div>
               <b>לא נמצאו תוצאות עבור "{query}"</b>
+            {onAsk&&<button className="as-chip act" style={{marginTop:10}} onClick={()=>onAsk(query)}>💬 שאל את עוזר הקטלוג</button>}
               <span>נסו לחפש לפי שם דגם, מק"ט יצרן, מק"ט תדיראן או שם חלק</span>
             </div>
           )}
