@@ -5,7 +5,7 @@
 
 const AS_PREF = 'הובלמשכ';
 const AS_STOP = new Set(('מה איזה איזו אילו איך האם יש לי לך של את עם על אני רוצה צריך צריכה בבקשה תן תני תראה תראי הראה הראי מצא מצאי חפש חפשי לגבי זה זו הוא היא אם או גם כל כמה איפה מי שלו שלה בדגם לדגם הדגם דגם חלק חלקים מקט מספר קטלוגי קטלוג מהו מהי קיים קיימים נמצא נמצאים באיזה באיזו שם באנגלית בעברית ומה ואיזה האם אפשר תוכל תוכלי לי עבור בשביל כזה כזו אלו אלה הזה הזו זהו וגם אבל רק עוד ממש בערך the a an of in for is are what which how many do you have find show me part parts number model models pn sku').split(' '));
-const AS_KEY = {discontinued:/הופסק|הופסקו|לא מיוצר|לא מיוצרים|discontinued|obsolete/, drawings:/שרטוט|שרטוטים|תרשים|פיצוץ|drawing|diagram/, models:/דגמים|models/, brands:/מותגים|brands/, count:/כמה|how many/, help:/מה אתה (יודע|יכול)|עזרה|דוגמאות|איך (זה )?עובד|help/, back:/שלו|שלה|באותו|בו\b|בה\b|שם\b|its\b/};
+const AS_KEY = {discontinued:/הופסק|הופסקו|לא מיוצר|לא מיוצרים|discontinued|obsolete/, drawings:/שרטוט|שרטוטים|תרשים|פיצוץ|drawing|diagram/, models:/דגמים|models/, brands:/מותגים|brands/, count:/כמה|how many/, help:/מה אתה (יודע|יכול)|עזרה|דוגמאות|איך (זה )?עובד|help/, back:/שלו|שלה|שלהם|שלהן|באותו|באותם|בו\b|בה\b|שם\b|its\b/};
 const AS_SYN = [
   ['מדחס','קומפרסור','קמפרסור','compressor'], ['מאוורר','מאורר','ונטילטור','מפוח','fan','blower'], ['מנוע','מוטור','motor'],
   ['לוח','בקר','כרטיס','pcb','board','controller'], ['חיישן','סנסור','טרמיסטור','sensor','thermistor'], ['שסתום','וסת','valve'],
@@ -68,12 +68,26 @@ function asExamples(ix){
   return ex.slice(0, 5);
 }
 
-const asRow = r => ({bid:r.bid, cid:r.cid, mid:r.mid, pid:r.pid, brand:r.brand, cat:r.cat, sub:r.sub, model:r.model, nameHe:r.nameHe, nameEn:r.nameEn, tadPn:r.tadPn, mfgPn:r.mfgPn, disc:r.disc});
+const asRow = r => ({models:r.models, bid:r.bid, cid:r.cid, mid:r.mid, pid:r.pid, brand:r.brand, cat:r.cat, sub:r.sub, model:r.model, nameHe:r.nameHe, nameEn:r.nameEn, tadPn:r.tadPn, mfgPn:r.mfgPn, disc:r.disc});
 const asPick = (arr, n) => ({rows: arr.slice(0, n), more: Math.max(0, arr.length - n)});
+// כמה דגמים (סיומות שונות): חלק זהה (שם + מק"טים) מוצג פעם אחת עם רשימת הדגמים; הבדלים בין דגמים נראים כשורות נפרדות
+function asGroup(rows){
+  const g = new Map();
+  rows.forEach(r => { const k = [r.nameHe, r.nameEn, r.tadPn, r.mfgPn, r.disc].join('|'); if (!g.has(k)) g.set(k, {...r, models:[r.model], first:r}); else if (!g.get(k).models.includes(r.model)) g.get(k).models.push(r.model); });
+  return [...g.values()];
+}
 
 // ═════ המנוע: שאלה ← תשובה מובנית ═════
 function asAnswer(question, ix, ctx){
-  ctx = ctx || {};
+  const out = {};
+  const res = asAnswerCore(question, ix, ctx || {}, out);
+  const fn = out.famNote;
+  if (fn && fn.others && fn.others.length && res.found && !res.help) res.text += ' (יש גם ' + fn.others.length + ' ' + (fn.others.length === 1 ? 'דגם נוסף' : 'דגמים נוספים') + ' שמתחילים ב-' + fn.key + ': ' + fn.others.slice(0, 6).map(m => m.name).join(', ') + (fn.others.length > 6 ? ' ועוד' : '') + '. לצמצום כתבו את שם הדגם המלא.)';
+  if (fn && fn.family && res.found && !res.help && (res.model === null || res.model === undefined) && res.scope && res.scope.length > 1) res.text += ' לצמצום כתבו את שם הדגם המלא.';
+  return res;
+}
+
+function asAnswerCore(question, ix, ctx, out){
   const q = asNorm(question), raw = q.split(' ').filter(Boolean);
   const none = (text, extra) => ({found:false, text, rows:[], more:0, actions:[], chips:asExamples(ix).slice(0, 3), ...extra});
   if (!q) return none('כתבו שאלה, למשל: ' + (asExamples(ix)[0] || 'מה המק"ט של מנוע מאוורר?'));
@@ -81,11 +95,22 @@ function asAnswer(question, ix, ctx){
 
   // זיהוי מותג, דגם ומק"ט בתוך השאלה
   const toks = raw.map(t => t.replace(/^[א-ת]+-?(?=[a-z0-9])/, ''));                   // "בGMV-160" / "ב-GMV-160" ← "GMV-160"
-  const cands = new Set(); toks.forEach((t, i) => { cands.add(asCmp(t)); if (toks[i+1]) cands.add(asCmp(t + toks[i+1])); if (toks[i+2]) cands.add(asCmp(t + toks[i+1] + toks[i+2])); });
+  const cands = new Map(); const addC = (c, idx) => { if (c && !cands.has(c)) cands.set(c, idx); };
+  toks.forEach((t, i) => { addC(asCmp(t), [i]); if (toks[i+1]) addC(asCmp(t + toks[i+1]), [i, i+1]); if (toks[i+2]) addC(asCmp(t + toks[i+1] + toks[i+2]), [i, i+1, i+2]); });
   const used = new Set();
   let models = ix.models.filter(m => m.cmp.length >= 3 && cands.has(m.cmp));
+  // משפחת דגמים: "GMV-160" כשיש GMV-160WL, GMV-160WM... (אותו דגם בסיומות שונות)
+  let famNote = null;
+  const famKeys = [...cands.keys()].filter(c => /\d/.test(c) && c.length >= 4);
+  if (famKeys.length) {
+    const fam = ix.models.filter(m => famKeys.some(c => m.cmp.startsWith(c) && m.cmp !== c));
+    if (models.length) { const others = fam.filter(m => !models.includes(m)); if (others.length) famNote = {others, key:models[0].name}; }
+    else if (fam.length) { const k = famKeys.find(c => fam.some(m => m.cmp.startsWith(c))); const first = fam[0].name; models = fam; famNote = {family:true, key:first.slice(0, Math.max(first.length - (first.length - (first.toLowerCase().replace(/[\s\-\/\._]/g, '').indexOf(k) + k.length)), 0)) || k.toUpperCase()}; famNote.key = (toks.find((t, i) => (cands.get(k) || []).includes(i)) || k).toUpperCase(); }
+  }
+  if (famNote) out.famNote = famNote;
+  models.forEach(m => { const idxs = cands.get(m.cmp); if (idxs) idxs.forEach(i => used.add(i)); });
+  if (famNote && famNote.family) famKeys.forEach(c => { if (models.some(m => m.cmp.startsWith(c))) (cands.get(c) || []).forEach(i => used.add(i)); });
   const brand = ix.brands.find(b => b.cmp.length >= 3 && cands.has(b.cmp));
-  models.forEach(m => toks.forEach((t, i) => { if (asCmp(t) === m.cmp) used.add(i); }));
   if (brand) toks.forEach((t, i) => { if (asCmp(t) === brand.cmp) used.add(i); });
   // מק"ט: אסימון עם ספרה (לא שם דגם)
   const pnToks = []; toks.forEach((t, i) => { if (used.has(i)) return; if (/^[a-z0-9][a-z0-9\-\/\._]{2,}$/.test(t) && /\d/.test(t)) pnToks.push({i, c:asCmp(t), t}); });
@@ -95,11 +120,12 @@ function asAnswer(question, ix, ctx){
   if (!models.length && !pnHits.length) { const num = toks.find(t => /^\d{3,}$/.test(t)); if (num) { const mm = ix.models.filter(m => m.cmp.includes(asCmp(num))); if (mm.length && mm.length <= 5) { models = mm; } } }
   const catHit = ix.models.map(m => m.cat).filter((c, i, a) => c && a.indexOf(c) === i).find(c => asCmp(q).includes(asCmp(c)) && asCmp(c).length >= 4);
 
-  const follow = !models.length && !pnHits.length && ctx.model && (AS_KEY.back.test(q) || raw.length <= 5) ? ctx.model : null;
-  const scopeModels = models.length ? models : (follow ? [follow] : []);
+  const followScope = ctx.scope && ctx.scope.length ? ctx.scope : (ctx.model ? [ctx.model] : []);
+  const follow = !models.length && !pnHits.length && followScope.length && (AS_KEY.back.test(q) || raw.length <= 5) ? followScope : null;
+  const scopeModels = models.length ? models : (follow || []);
   const inScope = r => (!scopeModels.length || scopeModels.some(m => m.mid === r.mid)) && (!brand || r.bid === brand.id) && (!catHit || r.cat === catHit);
-  const label = scopeModels.length === 1 ? 'בדגם ' + scopeModels[0].name : scopeModels.length > 1 ? 'ב-' + scopeModels.length + ' דגמים בשם דומה' : brand ? 'ב-' + brand.name : '';
-  const mk = (found, text, rs, extra) => { const pk = asPick(rs, 8); return {found, text, rows:pk.rows.map(asRow), more:pk.more, actions:[], chips:[], model: scopeModels.length === 1 ? scopeModels[0] : (ctx.model || null), ...extra}; };
+  const label = scopeModels.length === 1 ? 'בדגם ' + scopeModels[0].name : scopeModels.length > 1 ? 'ב-' + scopeModels.length + ' דגמים' + (famNote && famNote.key ? ' שמתחילים ב-' + famNote.key : '') : brand ? 'ב-' + brand.name : '';
+  const mk = (found, text, rs, extra) => { if (scopeModels.length > 1) rs = asGroup(rs); const pk = asPick(rs, 8); return {found, text, rows:pk.rows.map(asRow), more:pk.more, actions:[], chips:[], model: scopeModels.length === 1 ? scopeModels[0] : (scopeModels.length > 1 ? null : (ctx.model || null)), scope: scopeModels, ...extra}; };
 
   // רשימות וספירות
   if (AS_KEY.brands.test(q) && !brand) return {found:true, text:'המותגים בקטלוג: ' + ix.brands.map(b => b.name + ' (' + b.models + ' דגמים)').join(', ') + '.', rows:[], more:0, actions:[], chips:[]};
@@ -131,21 +157,35 @@ function asAnswer(question, ix, ctx){
   const qt = []; toks.forEach((t, i) => { if (used.has(i)) return; const w = asStem(t); const t2 = /^[א-ת]/.test(t) && AS_PREF.includes(t[0]) ? t.slice(1) : t; if (w.length < 2 || AS_STOP.has(t) || AS_STOP.has(w) || AS_STOP.has(t2)) return; if (Object.values(AS_KEY).some(r => r.test(t))) return; if (/^\d+$/.test(t)) return; if (catHit && asCmp(catHit).includes(asCmp(t))) return; qt.push(asAlts(t)); });
   if (qt.length) {
     const need = qt.length <= 2 ? qt.length : qt.length - 1;
-    const scored = [];
-    ix.parts.forEach(r => {
-      if (!inScope(r)) return;
-      let hit = 0, sc = 0;
-      qt.forEach(alts => { let best = 0; alts.forEach(a => { r.words.forEach(w => { if (asWordMatch(a, w)) best = Math.max(best, a === w ? 4 : 3); }); if (!best) r.words2.forEach(w => { if (asWordMatch(a, w)) best = Math.max(best, 1); }); }); if (best) { hit++; sc += best; } });
-      if (hit >= need) scored.push({r, sc: sc + (r.disc ? -0.5 : 0)});
-    });
-    scored.sort((a, b) => b.sc - a.sc || (a.r.model > b.r.model ? 1 : -1));
-    const rs = scored.map(x => x.r);
+    const run = okFn => {
+      const scored = [];
+      ix.parts.forEach(r => {
+        if (!okFn(r)) return;
+        let hit = 0, sc = 0;
+        qt.forEach(alts => { let best = 0; alts.forEach(a => { r.words.forEach(w => { if (asWordMatch(a, w)) best = Math.max(best, a === w ? 4 : 3); }); if (!best) r.words2.forEach(w => { if (asWordMatch(a, w)) best = Math.max(best, 1); }); }); if (best) { hit++; sc += best; } });
+        if (hit >= need) scored.push({r, sc: sc + (r.disc ? -0.5 : 0)});
+      });
+      scored.sort((a, b) => b.sc - a.sc || (a.r.model > b.r.model ? 1 : -1));
+      return scored.map(x => x.r);
+    };
+    let rs = run(inScope);
+    // הדגם המדויק לא כולל את החלק, אבל דגמים באותה משפחה (סיומות אחרות) כן
+    if (!rs.length && famNote && famNote.others && famNote.others.length && models.length) {
+      const fam = [...models, ...famNote.others];
+      rs = run(r => fam.some(m => m.mid === r.mid) && (!brand || r.bid === brand.id));
+      if (rs.length) { scopeModels.length = 0; fam.forEach(m => scopeModels.push(m)); famNote.family = true; famNote.key = famNote.key || models[0].name; return mk(true, 'ב-' + models[0].name + ' עצמו אין חלק כזה, אבל נמצאו ' + rs.length + ' ' + (rs.length === 1 ? 'חלק' : 'חלקים') + ' בדגמים באותה משפחה (ב-' + famNote.key + '):', rs); }
+    }
     if (rs.length) return mk(true, 'מצאתי ' + rs.length + ' ' + (rs.length === 1 ? 'חלק שמתאים' : 'חלקים שמתאימים') + ' ' + (label ? label + ' ' : '') + 'לשאלה' + (rs.length > 8 ? ' (מוצגים הראשונים)' : '') + ':', rs);
     return none('לא מצאתי חלק שמתאים' + (label ? ' ' + label : '') + '. אפשר לנסות שם אחר, שם באנגלית, או את המק"ט.', {model:scopeModels.length === 1 ? scopeModels[0] : null, actions:[{label:'חפש בכל הקטלוג', search:question}]});
   }
   if (scopeModels.length) {   // שם דגם בלבד: סיכום
-    return {found:true, text:scopeModels.map(m => 'הדגם ' + m.name + ' (' + m.brand + ' › ' + m.cat + (m.sub ? ' › ' + m.sub : '') + '): ' + m.total + ' חלקים' + (m.disc ? ', מתוכם ' + m.disc + ' הופסקו' : '') + ', ' + (m.images ? m.images + ' שרטוטים' : 'בלי שרטוטים') + '.').join(' '), rows:[], more:0, model:scopeModels.length === 1 ? scopeModels[0] : null,
-      actions:scopeModels.slice(0, 3).map(m => ({label:'פתח את ' + m.name, nav:[m.bid, m.cid, m.mid, '']})), chips:scopeModels.length === 1 ? ['אילו חלקים הופסקו ב-' + scopeModels[0].name + '?', 'שרטוטים של ' + scopeModels[0].name] : []};
+    const many = scopeModels.length > 1;
+    const text = many
+      ? 'נמצאו ' + scopeModels.length + ' דגמים' + (famNote && famNote.key ? ' שמתחילים ב-' + famNote.key : '') + ': ' + scopeModels.slice(0, 12).map(m => m.name + ' (' + m.total + ' חלקים' + (m.images ? ', ' + m.images + ' שרטוטים' : '') + ')').join(', ') + (scopeModels.length > 12 ? ' ועוד ' + (scopeModels.length - 12) : '') + '.'
+      : scopeModels.map(m => 'הדגם ' + m.name + ' (' + m.brand + ' › ' + m.cat + (m.sub ? ' › ' + m.sub : '') + '): ' + m.total + ' חלקים' + (m.disc ? ', מתוכם ' + m.disc + ' הופסקו' : '') + ', ' + (m.images ? m.images + ' שרטוטים' : 'בלי שרטוטים') + '.').join(' ');
+    return {found:true, text, rows:[], more:0, model:many ? null : scopeModels[0], scope:scopeModels,
+      actions:scopeModels.slice(0, 8).map(m => ({label:'פתח את ' + m.name, nav:[m.bid, m.cid, m.mid, '']})),
+      chips:many ? ['מה המק"ט של מנוע ב-' + scopeModels[0].name + '?'].slice(0, 0) : ['אילו חלקים הופסקו ב-' + scopeModels[0].name + '?', 'שרטוטים של ' + scopeModels[0].name]};
   }
   return none('לא הבנתי את השאלה, או שאין לה תשובה בקטלוג. אפשר לשאול על שם חלק, מק"ט או שם דגם.', {actions:[{label:'חפש בקטלוג', search:question}]});
 }
@@ -162,6 +202,7 @@ function AssistantPanel({data, canSeeHidden, role, init, onOpen, onSearch, onClo
     const qq = String(qs || '').trim(); if (!qq) return;
     const a = asAnswer(qq, ix, ctx.current);
     if (a.model) ctx.current.model = a.model;
+    if (a.scope && a.scope.length) ctx.current.scope = a.scope;
     if (!a.found && role === 'viewer') { try { fbTrackMiss(qq); } catch(e) {} }
     setMsgs(m => { const n = [...m, {u:qq}, {a}].slice(-40); AS_HIST = n; return n; });
     setText('');
@@ -179,7 +220,7 @@ function AssistantPanel({data, canSeeHidden, role, init, onOpen, onSearch, onClo
           {r.tadPn && <button className="as-pn" onClick={() => copy(r.tadPn)} title="העתק מק&quot;ט"><i>תדיראן</i>{r.tadPn}</button>}
           {r.mfgPn && <button className="as-pn" onClick={() => copy(r.mfgPn)} title="העתק מק&quot;ט"><i>יצרן</i>{r.mfgPn}</button>}
         </div>
-        <span className="tc-meta">{r.model} · {r.brand} › {r.cat}{r.sub ? ' › ' + r.sub : ''}</span>
+        <span className="tc-meta">{r.models && r.models.length > 1 ? 'מתאים ל-' + r.models.length + ' דגמים: ' + r.models.slice(0, 5).join(', ') + (r.models.length > 5 ? ' ועוד' : '') : r.model} · {r.brand} › {r.cat}{r.sub ? ' › ' + r.sub : ''}</span>
       </div>
       <button className="btn btn-secondary btn-sm" onClick={() => onOpen(r.bid, r.cid, r.mid, r.nameHe || r.tadPn)}>פתח דגם</button>
     </div>
