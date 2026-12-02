@@ -181,7 +181,7 @@ function syncSlimMeta(data){
     users:data.users||DEFAULT_USERS,
     pass:data.pass, editorPass:data.editorPass, viewerPass:data.viewerPass,
     waDefaults:data.waDefaults||['nameHe','tadPn'],
-    welcomeTitle:data.welcomeTitle, welcomeSub:data.welcomeSub,
+    welcomeTitle:data.welcomeTitle, welcomeSub:data.welcomeSub, assistantSyn:data.assistantSyn,
     disclaimer:data.disclaimer, partsDisclaimer:data.partsDisclaimer||DEFAULT_DISCLAIMER,
     tips:data.tips||[], greetings:data.greetings||null, systemMsg:data.systemMsg||null,
     brands:(data.brands||[]).map(b=>({...b,categories:(b.categories||[]).map(c=>{

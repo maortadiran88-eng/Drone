@@ -68,6 +68,7 @@ function App() {
   const [showBackup,     setShowBackup]     = useState(false);
   const [showFR,         setShowFR]         = useState(false);
   const [showAsst,       setShowAsst]       = useState(false);
+  const [showAsstAdmin,  setShowAsstAdmin]  = useState(false);
   const [asstInit,       setAsstInit]       = useState('');
   const [showHub,        setShowHub]        = useState(false);
   const legacyRef = useRef(null);
@@ -473,7 +474,7 @@ function App() {
       users: () => setShowUsersMgr(true), settings: () => setShowSettings(true),
       notif: () => setShowNotif(true), news: () => setShowNewsEditor(true), broadcast: () => setShowBroadcast(true),
       tips: () => setShowTipsEdit(true), dashboard: () => setShowDashboard(true),
-      insights: () => setShowGaps(true), activity: () => { setNotifInitTab('activity'); setShowNotif(true); },
+      assistant: () => setShowAsstAdmin(true), insights: () => setShowGaps(true), activity: () => { setNotifInitTab('activity'); setShowNotif(true); },
     }[k] || (() => {}))();
   };
   // חיפוש והחלפה: מחיל את ההחלפות שנבחרו (גרסה נשמרת בהיסטוריה, ואפשר לבטל)
@@ -1173,7 +1174,8 @@ function App() {
       {showCompare  &&<ComparePanel compareList={compareList} data={data} onClose={()=>setShowCompare(false)} onRemove={mid=>setCompareList(p=>p.filter(x=>x.mid!==mid))}/>}
       <input type="file" accept=".json" ref={legacyRef} onChange={impFile} style={{display:'none'}} aria-hidden="true"/>
       {showHub&&editor&&<ManagementHub role={loginRole} data={data} saving={saving} localMode={localMode} editing={editing} canUndo={histPast.current.length>0} canRedo={histFuture.current.length>0} counts={{open:unresolvedCount+unresolvedTech}} onOpen={openTool} onClose={()=>setShowHub(false)}/>}
-      {showAsst&&<AssistantPanel data={data} canSeeHidden={editing} role={loginRole} init={asstInit} onOpen={(b,c,m,hq)=>{setShowAsst(false);nav(b,c,m,hq||'');}} onSearch={q=>{setShowAsst(false);setQuery(q);setPaletteOpen(true);}} onClose={()=>setShowAsst(false)}/>}
+      {showAsstAdmin&&admin&&<AssistantAdminModal data={data} onClose={()=>setShowAsstAdmin(false)} onSave={g=>{mut(d=>({...d,assistantSyn:g}));setShowAsstAdmin(false);logAlert('edit','עודכנו כינויי העוזר ('+g.length+' קבוצות)');alert('✅ נשמר. העוזר מכיר את הכינויים החדשים');}}/>}
+      {showAsst&&<AssistantPanel data={data} canSeeHidden={editing} role={loginRole} init={asstInit} pageMid={sel&&sel.mid} onOpen={(b,c,m,hq)=>{setShowAsst(false);nav(b,c,m,hq||'');}} onSearch={q=>{setShowAsst(false);setQuery(q);setPaletteOpen(true);}} onClose={()=>setShowAsst(false)}/>}
       {showGaps&&admin&&<SearchGapsModal onClose={()=>setShowGaps(false)}/>}
       {showFR&&editor&&<FindReplaceModal data={data} currentSel={sel} onApply={applyFindReplace} onOpen={(b,c,m)=>nav(b,c,m)} onClose={()=>setShowFR(false)}/>}
       {showBackup&&admin&&<BackupModal data={data} onClose={()=>setShowBackup(false)} localActive={localMode} localInfo={localInfo} onStartLocal={startLocalMode} onPickFile={pickLocalFile} onSaveNow={()=>runSave()} onUploadToServer={uploadLocalToServer} onDiscardLocal={discardLocalMode}/>}
