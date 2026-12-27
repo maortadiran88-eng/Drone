@@ -67,9 +67,6 @@ function App() {
   const [localInfo,      setLocalInfo]      = useState(null);
   const [showBackup,     setShowBackup]     = useState(false);
   const [showFR,         setShowFR]         = useState(false);
-  const [showAsst,       setShowAsst]       = useState(false);
-  const [showAsstAdmin,  setShowAsstAdmin]  = useState(false);
-  const [asstInit,       setAsstInit]       = useState('');
   const [showHub,        setShowHub]        = useState(false);
   const legacyRef = useRef(null);
   const localModeRef = useRef(false);
@@ -293,26 +290,12 @@ function App() {
   const cat   = brand     ? brand.categories.find(c=>c.id===sel.cid) : null;
   const model = cat       ? (cat.models.find(m=>m.id===sel.mid) || (cat.subCategories||[]).flatMap(sc=>sc.models).find(m=>m.id===sel.mid)) : null;
 
+  // אינדקס החיפוש (js/search.js) — נבנה כשהקטלוג נטען או משתנה, לא בכל הקלדה
+  const searchIndex = useMemo(() => data ? acBuildIndex(data) : null, [data]);
   const results = useMemo(() => {
-    if (!data||!loginRole) return [];
-    const q = query.trim().toLowerCase(); if (!q) return [];
-    const canSeeHidden = editing;
-    const res=[]; const seen=new Set();
-    data.brands.forEach(b => {
-      if (!canSeeHidden && b.hidden) return;
-      b.categories.forEach(c => {
-        const allModels=[...c.models,...(c.subCategories||[]).flatMap(sc=>sc.models)];
-        allModels.forEach(m => {
-          if (!canSeeHidden && m.hidden) return;
-          const ms  = m.synonyms?.find(s => fuzzyMatch(q,s));
-          const mh  = fuzzyMatch(q,m.name) || !!ms;
-          const ph  = m.parts.filter(p => partMatches(q,p,m.columns));
-          if ((mh||ph.length) && !seen.has(m.id)) { seen.add(m.id); res.push({b,c,m,ph,ms:ms||null}); }
-        });
-      });
-    });
-    return res;
-  }, [query, data, loginRole, editing]);
+    if (!searchIndex||!loginRole||!query.trim()) return [];
+    return acSearch(searchIndex, query, editing);
+  }, [query, searchIndex, loginRole, editing]);
 
   const nav = (bid,cid,mid,hq='') => {
     if (sel) navStack.current = [...navStack.current.slice(-9), sel];
@@ -474,7 +457,7 @@ function App() {
       users: () => setShowUsersMgr(true), settings: () => setShowSettings(true),
       notif: () => setShowNotif(true), news: () => setShowNewsEditor(true), broadcast: () => setShowBroadcast(true),
       tips: () => setShowTipsEdit(true), dashboard: () => setShowDashboard(true),
-      assistant: () => setShowAsstAdmin(true), insights: () => setShowGaps(true), activity: () => { setNotifInitTab('activity'); setShowNotif(true); },
+      insights: () => setShowGaps(true), activity: () => { setNotifInitTab('activity'); setShowNotif(true); },
     }[k] || (() => {}))();
   };
   // חיפוש והחלפה: מחיל את ההחלפות שנבחרו (גרסה נשמרת בהיסטוריה, ואפשר לבטל)
@@ -886,7 +869,6 @@ function App() {
               <button onClick={goHome} className="hdr-btn tt tt-hdr" data-tt="חזרה למסך הבית" aria-label="מסך הבית"><Ic n="home" s={18}/></button>
             </>)}
             <button onClick={()=>setPaletteOpen(true)} className="hdr-btn tt tt-hdr" data-tt="חיפוש בכל הקטלוג (Ctrl+K)" aria-label="חיפוש"><Ic n="search" s={18}/></button>
-            <button onClick={()=>{setAsstInit('');setShowAsst(true);}} className="hdr-btn hdr-asst tt tt-hdr" data-tt="עוזר הקטלוג: שאלו בעברית וקבלו תשובה מהקטלוג" aria-label="עוזר הקטלוג"><Ic n="msg" s={18}/></button>
           </div>
 
           {/* centre: title + date & time */}
@@ -910,7 +892,6 @@ function App() {
                 {sel&&<button className="menu-item" onClick={()=>{goBack();setMenuOpen(false);}}><span className="ic"><Ic n="back" s={17}/></span>חזור אחורה</button>}
                 <button className="menu-item" onClick={()=>{setShowCompare(true);setMenuOpen(false);}}><span className="ic"><Ic n="compare" s={17}/></span>השוואת דגמים{compareList.length>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({compareList.length})</span>}</button>
                 <button className="menu-item" onClick={()=>{setShowCart(true);setMenuOpen(false);}}><span className="ic"><Ic n="cart" s={17}/></span>סל חלקים{cart.length>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({cart.length})</span>}</button>
-                <button className="menu-item" onClick={()=>{setAsstInit('');setShowAsst(true);setMenuOpen(false);}}><span className="ic"><Ic n="msg" s={17}/></span>עוזר הקטלוג</button>
                 {editor&&<button className="menu-item" onClick={()=>{openNotif();setMenuOpen(false);}}><span className="ic"><Ic n="bell" s={17}/></span>התראות{notifCount>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({notifCount})</span>}</button>}
                 <button className="menu-item" onClick={()=>{setShowHelp(true);setMenuOpen(false);}}><span className="ic"><Ic n="help" s={17}/></span>מדריך שימוש</button>
                 <div className="menu-divider"/>
@@ -1093,7 +1074,7 @@ function App() {
         <main className="app-main" style={{flex:1,overflowY:'auto',padding:14,paddingBottom:44}}>
           <div key={model?model.id:'home'} className="page-in">
           {!model
-            ?<HomeScreen onAsk={()=>{setAsstInit('');setShowAsst(true);}} data={data} onNav={nav} recent={recent} favorites={favorites} onToggleFav={toggleFav} loginRole={editing?loginRole:'viewer'} reports={reports} techRequests={techRequests} alerts={alerts}
+            ?<HomeScreen data={data} onNav={nav} recent={recent} favorites={favorites} onToggleFav={toggleFav} loginRole={editing?loginRole:'viewer'} reports={reports} techRequests={techRequests} alerts={alerts}
                 onOpenSidebar={()=>setSidebar(true)} onOpenBrand={bid=>{setSidebar(true);setOpenBrandReq({id:bid,n:Date.now()});}}
                 query={query} setQuery={setQuery} results={results} canSeeHidden={editing}/>
             :<ModelView
@@ -1162,7 +1143,7 @@ function App() {
       )}
 
       {/* COMMAND PALETTE + MOBILE TAB BAR */}
-      <CommandPalette onAsk={q=>{setPaletteOpen(false);setQuery('');setAsstInit(q);setShowAsst(true);}} open={paletteOpen} onClose={()=>{setPaletteOpen(false);setQuery('');}}
+      <CommandPalette open={paletteOpen} onClose={()=>{setPaletteOpen(false);setQuery('');}}
         query={query} setQuery={setQuery} results={results} recent={recent} data={data} canSeeHidden={editor}
         onSelect={r=>nav(r.b.id,r.c.id,r.m.id,query)}/>
       <BottomNav isHome={!model} browseOpen={sidebar}
@@ -1174,8 +1155,6 @@ function App() {
       {showCompare  &&<ComparePanel compareList={compareList} data={data} onClose={()=>setShowCompare(false)} onRemove={mid=>setCompareList(p=>p.filter(x=>x.mid!==mid))}/>}
       <input type="file" accept=".json" ref={legacyRef} onChange={impFile} style={{display:'none'}} aria-hidden="true"/>
       {showHub&&editor&&<ManagementHub role={loginRole} data={data} saving={saving} localMode={localMode} editing={editing} canUndo={histPast.current.length>0} canRedo={histFuture.current.length>0} counts={{open:unresolvedCount+unresolvedTech}} onOpen={openTool} onClose={()=>setShowHub(false)}/>}
-      {showAsstAdmin&&admin&&<AssistantAdminModal data={data} onClose={()=>setShowAsstAdmin(false)} onSave={g=>{mut(d=>({...d,assistantSyn:g}));setShowAsstAdmin(false);logAlert('edit','עודכנו כינויי העוזר ('+g.length+' קבוצות)');alert('✅ נשמר. העוזר מכיר את הכינויים החדשים');}}/>}
-      {showAsst&&<AssistantPanel data={data} canSeeHidden={editing} role={loginRole} init={asstInit} pageMid={sel&&sel.mid} onOpen={(b,c,m,hq)=>{setShowAsst(false);nav(b,c,m,hq||'');}} onSearch={q=>{setShowAsst(false);setQuery(q);setPaletteOpen(true);}} onClose={()=>setShowAsst(false)}/>}
       {showGaps&&admin&&<SearchGapsModal onClose={()=>setShowGaps(false)}/>}
       {showFR&&editor&&<FindReplaceModal data={data} currentSel={sel} onApply={applyFindReplace} onOpen={(b,c,m)=>nav(b,c,m)} onClose={()=>setShowFR(false)}/>}
       {showBackup&&admin&&<BackupModal data={data} onClose={()=>setShowBackup(false)} localActive={localMode} localInfo={localInfo} onStartLocal={startLocalMode} onPickFile={pickLocalFile} onSaveNow={()=>runSave()} onUploadToServer={uploadLocalToServer} onDiscardLocal={discardLocalMode}/>}

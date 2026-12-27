@@ -52,7 +52,6 @@ function ManagementHub({role, data, saving, localMode, editing, canUndo, canRedo
     {title:'בקרה ותובנות', hint:'מה קורה באתר', items:[
       {k:'activity', icon:'📋', title:'יומן פעילות', desc:'מי שינה מה ומתי (מחיקות, הוספות, החלפות, משתמשים, גיבויים)', kw:'יומן פעילות היסטוריה מי שינה', admin:true},
       {k:'insights', icon:'🔭', title:'חיפושים שלא נמצאו', desc:'מה צופים מחפשים ואין בקטלוג: מקור לדגמים ומק"טים להוספה', kw:'חיפוש חסר תובנות', admin:true, badge: gapsN, warn: gapsN > 0},
-      {k:'assistant', icon:'🧠', title:'ניהול העוזר', desc:'כינויי מילים (קומפרסור = מדחס), בדיקת שאלות והשאלות שלא נענו', kw:'עוזר כינויים אימון שאלות synonyms', admin:true},
       {k:'dashboard', icon:'📊', title:'דשבורד', desc:'סטטיסטיקות שימוש בקטלוג', kw:'סטטיסטיקה צפיות', admin:true},
     ]},
   ];

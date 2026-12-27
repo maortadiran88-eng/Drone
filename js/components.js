@@ -139,7 +139,7 @@ function TechSiteLink(){
 }
 
 // ══════════ HOME SCREEN (v2) ══════════
-function HomeScreen({data,onNav,recent,favorites,onToggleFav,loginRole,reports,techRequests,alerts,onOpenSidebar,query,setQuery,onOpenBrand,results,canSeeHidden,onAsk}){
+function HomeScreen({data,onNav,recent,favorites,onToggleFav,loginRole,reports,techRequests,alerts,onOpenSidebar,query,setQuery,onOpenBrand,results,canSeeHidden}){
   const visBrands=data.brands.filter(b=>canSeeHidden||!b.hidden);
   const visModels=c=>allModelsOf(c).filter(m=>canSeeHidden||!m.hidden);
   const total=visBrands.reduce((s,b)=>s+b.categories.reduce((ss,c)=>ss+visModels(c).length,0),0);
@@ -180,7 +180,6 @@ function HomeScreen({data,onNav,recent,favorites,onToggleFav,loginRole,reports,t
             {query&&<SearchResultsPanel results={results} query={query} onClose={()=>setQuery('')} onSelect={r=>onNav(r.b.id,r.c.id,r.m.id,query)}/>}
           </div>
 
-          {!query&&onAsk&&<button className="h2-ask rise-in" style={{'--d':4}} onClick={onAsk}>💬 אפשר גם לשאול את עוזר הקטלוג</button>}
           {!query&&<div className="h2-chips rise-in" style={{'--d':4}}>
             {visBrands.map(b=>(
               <button key={b.id} className="h2-chip" onClick={()=>openBrand(b.id)}><i style={{background:b.color}}/>{b.name}</button>

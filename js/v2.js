@@ -152,7 +152,7 @@ function Hl({text,q}){
   return <>{t.slice(0,i)}<mark className="hl">{t.slice(i,i+k.length)}</mark>{t.slice(i+k.length)}</>;
 }
 
-function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,data,canSeeHidden,onAsk}){
+function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,data,canSeeHidden}){
   const inRef = useRef(null);
   const [act,setAct] = useState(0);
   useEffect(()=>{ if(open){ setAct(0); setTimeout(()=>inRef.current&&inRef.current.focus(),30); } },[open]);
@@ -167,26 +167,13 @@ function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,dat
     });
     return out;
   },[open,query,recent,data,canSeeHidden]);
-  const ranked = useMemo(()=>{
-    const q=query.trim().toLowerCase(); if(!q) return [];
-    const score = r => {
-      const n=(r.m.name||'').toLowerCase();
-      if(n===q) return 0;
-      const pnHit=(r.ph||[]).some(p=>['tadPn','mfgPn'].some(k=>String((p.values||{})[k]||'').trim().toLowerCase()===q));
-      if(pnHit) return 1;
-      if(n.startsWith(q)) return 2;
-      if(n.includes(q)) return 3;
-      return 4;
-    };
-    return results.map((r,i)=>({r,i,s:score(r)})).sort((a,b)=>a.s-b.s||a.i-b.i).map(x=>x.r);
-  },[results,query]);
   // חיפוש של צופה בלי אף תוצאה: נספר כדי שהמנהלים יידעו מה חסר בקטלוג
   useEffect(()=>{
-    const q=query.trim(); if(!open||q.length<3||results.length||window.__ROLE__!=='viewer') return;
+    const q=query.trim(); if(!open||q.length<3||(results.length&&!results.partial)||window.__ROLE__!=='viewer') return;
     const t=setTimeout(()=>{ try{ fbTrackMiss(q); }catch(e){} },1500); return ()=>clearTimeout(t);
-  },[query,open,results.length]);
+  },[query,open,results.length,results.partial]);
   if(!open) return null;
-  const list = query.trim() ? ranked.slice(0,40) : recents;
+  const list = query.trim() ? results.slice(0,40) : recents;
   const RQ_KEY='ac_recent_q';
   const readRQ = () => { try{ const a=JSON.parse(localStorage.getItem(RQ_KEY)||'[]'); return Array.isArray(a)?a.filter(x=>typeof x==='string').slice(0,5):[]; }catch(e){ return []; } };
   const pick = r => {
@@ -217,10 +204,10 @@ function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,dat
             <div className="cp-empty">
               <div className="cp-empty-ic"><Ic n="search" s={30}/></div>
               <b>לא נמצאו תוצאות עבור "{query}"</b>
-            {onAsk&&<button className="as-chip act" style={{marginTop:10}} onClick={()=>onAsk(query)}>💬 שאל את עוזר הקטלוג</button>}
               <span>נסו לחפש לפי שם דגם, מק"ט יצרן, מק"ט תדיראן או שם חלק</span>
             </div>
           )}
+          {query.trim()&&results.partial&&<div className="cp-label">לא נמצאה התאמה מלאה — תוצאות קרובות</div>}
           {list.map((r,i)=>(
             <div key={r.m.id} className={'cp-row'+(i===act?' on':'')} style={{'--bc':r.b.color,'--i':Math.min(i,10)}}
               onMouseEnter={()=>setAct(i)} onClick={()=>pick(r)}>
