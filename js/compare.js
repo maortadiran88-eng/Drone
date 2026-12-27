@@ -3,7 +3,7 @@ function CompareModelCard({b,c,m,onRemove}){
   const [filter,setFilter]=useState('');
   const visibleCols=m.columns.filter(col=>m.parts.some(p=>(p.values[col.id]||'').trim()!==''));
   let filtered=[...m.parts.filter(p=>p.pinned),...m.parts.filter(p=>!p.pinned)];
-  if(filter.trim())filtered=filtered.filter(p=>partMatches(filter,p,m.columns));
+  if(filter.trim())filtered=filtered.filter(p=>partMatches(filter,p,m.columns)).sort((a,b)=>partSearchScore(filter,b)-partSearchScore(filter,a));
   const images=m.images||[];
 
   return(

@@ -290,12 +290,11 @@ function App() {
   const cat   = brand     ? brand.categories.find(c=>c.id===sel.cid) : null;
   const model = cat       ? (cat.models.find(m=>m.id===sel.mid) || (cat.subCategories||[]).flatMap(sc=>sc.models).find(m=>m.id===sel.mid)) : null;
 
-  // אינדקס החיפוש (js/search.js) — נבנה כשהקטלוג נטען או משתנה, לא בכל הקלדה
-  const searchIndex = useMemo(() => data ? acBuildIndex(data) : null, [data]);
   const results = useMemo(() => {
-    if (!searchIndex||!loginRole||!query.trim()) return [];
-    return acSearch(searchIndex, query, editing);
-  }, [query, searchIndex, loginRole, editing]);
+    if (!data||!loginRole) return [];
+    if (!query.trim()) return [];
+    return smartSearchCatalog(data, query, editing);
+  }, [query, data, loginRole, editing]);
 
   const nav = (bid,cid,mid,hq='') => {
     if (sel) navStack.current = [...navStack.current.slice(-9), sel];

@@ -50,17 +50,234 @@ function copyPartsInto(m, parts, srcCols, skipDup, newId){
   return {model:{...m,columns:cols,parts:[...m.parts,...add]},n:add.length,skipped};
 }
 
+// ══════════ SMART SEARCH — חיפוש בשפת שטח ══════════
+// פיצול למילים (כל מילה יכולה להיות בדגם/בחלק/במק"ט), נרמול מקפים/רווחים/
+// לוכסנים/נקודות/גרשיים, מילון נרדפות מהשטח, דירוג, ותוצאות קרובות במקום מסך ריק.
+const FIELD_SYNONYMS = {
+  'דרייבר':['כרטיס מדחס','driver','compressor board','inverter board','ipdu'],
+  'פיקוד':['כרטיס','board','pcb'],
+  'כרטיס':['כרטיס','board','pcb','card'],
+  'מצוף':['liquid level switch','float switch','מצוף'],
+  'משאבה':['water pump','drain pump','משאבת'],
+  'משאבת':['water pump','drain pump','משאבה'],
+  'מים':['water'],
+  'מאייד':['מאדה','indoor','evaporator'],
+  'מאדה':['מאייד','indoor','evaporator'],
+  'מעבה':['יחידה חיצונית','outdoor','condenser'],
+  'רגש':['חיישן','sensor'],
+  'חיישן':['רגש','sensor'],
+  'מנוע':['motor'],
+  'מאוורר':['fan'],
+  'שסתום':['valve'],
+  'מדחס':['compressor'],
+  'שלט':['remote controller','בקר'],
+  'בקר':['controller','שלט'],
+  'טושיבה':['toshiba'],
+  'גרי':['gree'],
+  'תדיראן':['tadiran'],
+  'פריים':['prime'],
+};
+// "פיקוד קירי" = הבקר על הקיר בלבד — לא כרטיס בתוך היחידה ולא שלט אלחוטי.
+const WALL_TERMS = ['בקר קירי','פיקוד קירי','שלט קירי','wired controller','remote controller','טרמוסטט','thermostat'];
+
+function normalizeCompact(s){
+  return String(s==null?'':s).toLowerCase().replace(/[^a-z0-9\u0590-\u05FF]/g,'');
+}
 function fuzzyMatch(q,text){
-  // Exact match only — no typo tolerance
-  const n=s=>s.toLowerCase().replace(/[\s\-_'"]/g,'');
-  const nq=n(q),nt=n(text);
-  if(!nq)return false;
+  const nq=normalizeCompact(q), nt=normalizeCompact(text);
+  if(!nq) return false;
   return nt.includes(nq);
 }
+function editDist1(a,b){
+  // true אם המרחק בין a ל-b הוא בדיוק 1 (החלפה/הוספה/מחיקה אחת)
+  if(a===b) return false;
+  const la=a.length, lb=b.length;
+  if(Math.abs(la-lb)>1) return false;
+  let i=0,j=0,diff=0;
+  while(i<la&&j<lb){
+    if(a[i]===b[j]){i++;j++;continue;}
+    if(++diff>1) return false;
+    if(la>lb) i++; else if(lb>la) j++; else {i++;j++;}
+  }
+  if(i<la||j<lb) diff++;
+  return diff===1;
+}
+// מפרק שאילתה למילים + כוונה (דרייבר / כרטיס / בקר קירי)
+function parseQuery(q){
+  const words=String(q||'').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const wall = words.includes('קירי') && words.some(w=>w==='פיקוד'||w==='בקר'||w==='שלט');
+  const driver = words.some(w=>w==='דרייבר'||w==='driver'||(w.length>=4&&editDist1(w,'דרייבר')));
+  const card = !wall && words.some(w=>w==='כרטיס'||w==='פיקוד');
+  return {words, wall, driver, card, compact:normalizeCompact(q)};
+}
+// חלופות למילה אחת: [מילה עצמה, ...נרדפות] מנורמלות
+function wordAlts(word,wall){
+  if(wall&&(word==='פיקוד'||word==='קירי'||word==='בקר'||word==='שלט'))
+    return WALL_TERMS.map(normalizeCompact);
+  return [word].concat(FIELD_SYNONYMS[word]||[]).map(normalizeCompact);
+}
+// בודק מילה מול טקסט מנורמל. מחזיר 2=ישיר, 1=נרדפת, 0.5=שגיאת כתיב, 0=אין
+function matchWord(word,wall,text,tokens){
+  const alts=wordAlts(word,wall);
+  if(alts[0]&&text.includes(alts[0])) return 2;
+  for(let i=1;i<alts.length;i++) if(alts[i]&&text.includes(alts[i])) return 1;
+  // סבילות לשגיאת כתיב קלה: "דריבר" -> "דרייבר" (דרך מפתחות המילון)
+  if(word.length>=4){
+    for(const k in FIELD_SYNONYMS){
+      if(editDist1(word,k)){
+        const ka=wordAlts(k,wall);
+        for(const a of ka) if(a&&text.includes(a)) return 0.5;
+      }
+    }
+    // וגם מול מילים בטקסט עצמו (שם חלק עם אות חסרה/מיותרת)
+    if(tokens) for(const t of tokens){
+      if(Math.abs(t.length-word.length)<=1&&editDist1(word,t)) return 0.5;
+    }
+  }
+  return 0;
+}
+function boardKind(nameText){
+  const t=String(nameText||'').toLowerCase();
+  if(/פילטר|מסנן|filter|noise|רעש/.test(t)) return 'filter';
+  if(/כרטיס מדחס|compressor board|driver|ipdu|inverter board/.test(t)) return 'compressor';
+  if(/כרטיס ראשי|main board|mainboard/.test(t)) return 'main';
+  return '';
+}
+function isWallPart(nameText){
+  const t=normalizeCompact(nameText);
+  if(t.includes('אלחוטי')||t.includes('wireless')) return false;
+  return WALL_TERMS.some(w=>t.includes(normalizeCompact(w)));
+}
+// מטמון טקסט מנורמל לחלק (עם חתימה, כדי שעריכה תתעדכן)
+const _partCache=new WeakMap();
+function partInfo(p){
+  const vals=Object.values(p.values||{});
+  const sig=vals.join('\u0001')+'\u0001'+(p.tags||'');
+  const hit=_partCache.get(p);
+  if(hit&&hit.sig===sig) return hit;
+  const raw=vals.join(' ')+' '+(p.tags||'');
+  const nameText=((p.values&&p.values.nameHe)||'')+' '+((p.values&&p.values.nameEn)||'')+' '+(p.tags||'');
+  const info={
+    sig,
+    text:normalizeCompact(raw),
+    tokens:raw.toLowerCase().split(/[^a-z0-9\u0590-\u05FF]+/).filter(t=>t.length>=4),
+    sku:normalizeCompact(((p.values&&p.values.tadPn)||'')+' '+((p.values&&p.values.mfgPn)||'')),
+    skuList:[normalizeCompact(p.values&&p.values.tadPn),normalizeCompact(p.values&&p.values.mfgPn)].filter(Boolean),
+    board:boardKind(nameText),
+    wall:isWallPart(nameText),
+  };
+  _partCache.set(p,info);
+  return info;
+}
+// ציון חלק מול שאילתה מפורקת, כשהטקסט כולל גם את הדגם (modelText)
+function scorePart(pq,info,modelText,modelTokens){
+  if(pq.wall&&!info.wall) return null;
+  const text=modelText+info.text;
+  let matched=0,score=0,partWords=0,typo=false;
+  for(const w of pq.words){
+    const m=matchWord(w,pq.wall,text,modelTokens.concat(info.tokens));
+    if(m>0){
+      matched++;
+      score+= m===2?10 : m===1?8 : 5;
+      if(m===0.5) typo=true;
+      if(matchWord(w,pq.wall,info.text,info.tokens)>0) partWords++;
+    }
+  }
+  if(!matched) return null;
+  if(matched===pq.words.length) score+=50;
+  if(pq.compact.length>=4&&info.sku.includes(pq.compact)) score+=400;
+  if(info.skuList.includes(pq.compact)) score+=1000;
+  if(pq.driver){
+    if(info.board==='compressor') score+=40;
+    else if(info.board==='filter') score-=40;
+  } else if(pq.card){
+    if(info.board==='main') score+=30;
+    else if(info.board==='compressor') score+=25;
+    else if(info.board==='filter') score-=40;
+  }
+  return {matched,score,partWords,typo,exact:matched===pq.words.length&&!typo};
+}
 function partMatches(q,p,cols){
-  const qParts=q.trim().toLowerCase().split(/\s+/);
-  const allText=[...Object.values(p.values),p.tags||''].join(' ').toLowerCase();
-  return qParts.every(qp=>fuzzyMatch(qp,allText));
+  const pq=parseQuery(q);
+  if(!pq.words.length) return false;
+  const info=partInfo(p);
+  const s=scorePart(pq,info,'',[]);
+  return !!s&&s.matched===pq.words.length;
+}
+function partSearchScore(q,p){
+  const pq=parseQuery(q);
+  const s=scorePart(pq,partInfo(p),'',[]);
+  return s?s.score:-1;
+}
+// אינדקס קטלוג: נבנה פעם אחת לכל אובייקט data, לא בכל הקלדה
+const _indexCache=new WeakMap();
+function catalogIndex(data){
+  let idx=_indexCache.get(data);
+  if(idx) return idx;
+  idx=[];
+  (data.brands||[]).forEach(b=>{
+    (b.categories||[]).forEach(c=>{
+      const groups=[{cat:c,sub:null,models:c.models||[]}].concat(
+        (c.subCategories||[]).map(sc=>({cat:c,sub:sc,models:sc.models||[]})));
+      groups.forEach(g=>{
+        g.models.forEach(m=>{
+          const modelRaw=[b.name,c.name,g.sub?g.sub.name:'',m.name].concat(m.synonyms||[]).join(' ');
+          idx.push({b,c,m,
+            modelText:normalizeCompact(modelRaw),
+            modelTokens:modelRaw.toLowerCase().split(/[^a-z0-9\u0590-\u05FF]+/).filter(t=>t.length>=4),
+            modelCompact:normalizeCompact(m.name),
+          });
+        });
+      });
+    });
+  });
+  _indexCache.set(data,idx);
+  return idx;
+}
+// חיפוש גלובלי: מחזיר [{b,c,m,ph,ms,score,exact}] ממוין לפי דירוג.
+// התאמות מלאות קודם; אם אין אף מלאה — תוצאות קרובות (exact=false) במקום ריק.
+function smartSearchCatalog(data,query,canSeeHidden){
+  const pq=parseQuery(query);
+  if(!data||!pq.words.length) return [];
+  const n=pq.words.length, needClose=Math.ceil(n/2);
+  const exactRes=[], closeRes=[];
+  for(const e of catalogIndex(data)){
+    if(!canSeeHidden&&(e.b.hidden||e.m.hidden)) continue;
+    // התאמת דגם בלבד (כל המילים בשם דגם/כינוי/מותג/קטגוריה)
+    let modelMatched=0,modelTypo=false;
+    for(const w of pq.words){
+      const mm=matchWord(w,pq.wall,e.modelText,e.modelTokens);
+      if(mm>0){modelMatched++; if(mm===0.5) modelTypo=true;}
+    }
+    const scored=[];
+    for(const p of (e.m.parts||[])){
+      const s=scorePart(pq,partInfo(p),e.modelText,e.modelTokens);
+      if(s&&s.partWords>0) scored.push({p,s});
+    }
+    scored.sort((a,b)=>b.s.score-a.s.score);
+    const best=scored[0]?scored[0].s:null;
+    const modelExact=modelMatched===n&&!modelTypo&&!pq.wall;
+    const partExact=!!best&&best.exact;
+    const bestMatched=Math.max(modelMatched,best?best.matched:0);
+    const isExact=modelExact||partExact;
+    if(!isExact&&bestMatched<needClose) continue;
+    // ph: בחיפוש מדויק רק חלקים שהתאימו לכל המילים; בקרוב — לפחות חצי
+    const ph=scored.filter(x=>isExact?x.s.matched===n:x.s.matched>=needClose).map(x=>x.p);
+    if(pq.wall&&!ph.length) continue;
+    let score=best?best.score:0;
+    if(modelExact) score=Math.max(score,60);
+    if(e.modelCompact===pq.compact) score+=200;
+    else if(pq.compact.length>=3&&e.modelCompact.includes(pq.compact)) score+=30;
+    if(e.modelCompact.length>=3&&pq.compact.includes(e.modelCompact)) score+=100;
+    // קבוצת "לבדיקה" לא מקדימה מותג אמיתי (אלא אם חיפשו אותה במפורש)
+    if(normalizeCompact(e.b.name).includes('לבדיקה')&&!pq.words.includes('לבדיקה')) score-=200;
+    const ms=(e.m.synonyms||[]).find(s=>pq.words.some(w=>fuzzyMatch(w,s)))||null;
+    const r={b:e.b,c:e.c,m:e.m,ph,ms,score,exact:isExact,matchedWords:bestMatched,totalWords:n};
+    (isExact?exactRes:closeRes).push(r);
+  }
+  const byScore=(a,b)=>b.score-a.score||b.matchedWords-a.matchedWords;
+  exactRes.sort(byScore); closeRes.sort(byScore);
+  return (exactRes.length?exactRes:closeRes).slice(0,100);
 }
 
 // Kept as functions/objects with identical shapes so every existing call site
@@ -100,7 +317,9 @@ function SearchResultsPanel({results,query,onClose,onSelect}){
           <div style={{color:'var(--sub)',fontSize:12,marginTop:6}}>נסה לחפש לפי שם דגם, מק"ט יצרן, מק"ט תדיראן או שם חלק</div>
         </div>
       )}
-      {results.partial&&<div style={{padding:'8px 14px',borderBottom:'1px solid var(--border)',color:'var(--text)',fontSize:13,fontWeight:700}}>לא נמצאה התאמה מלאה — תוצאות קרובות</div>}
+      {results.length>0&&results[0].exact===false&&(
+        <div style={{padding:'8px 14px',background:'var(--orange-bg)',color:'var(--orange)',fontSize:12,fontWeight:700,borderBottom:'1px solid var(--border)'}}>לא נמצאה התאמה מלאה — תוצאות קרובות</div>
+      )}
       {results.map((r,i)=>(
         <div key={i} onClick={()=>onSelect(r)}
           style={{padding:'10px 14px',cursor:'pointer',borderBottom:'1px solid var(--border)',background:'var(--card)'}}

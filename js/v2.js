@@ -167,13 +167,19 @@ function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,dat
     });
     return out;
   },[open,query,recent,data,canSeeHidden]);
+  const ranked = useMemo(()=>{
+    // הדירוג מגיע מ-smartSearchCatalog (מק"ט מדויק, התאמה מלאה, כרטיס ראשי/מדחס לפני פילטר)
+    return results.map((r,i)=>({r,i})).sort((a,b)=>
+      ((b.r.exact===false?0:1)-(a.r.exact===false?0:1)) ||
+      ((b.r.score||0)-(a.r.score||0)) || a.i-b.i).map(x=>x.r);
+  },[results,query]);
   // חיפוש של צופה בלי אף תוצאה: נספר כדי שהמנהלים יידעו מה חסר בקטלוג
   useEffect(()=>{
-    const q=query.trim(); if(!open||q.length<3||(results.length&&!results.partial)||window.__ROLE__!=='viewer') return;
+    const q=query.trim(); if(!open||q.length<3||results.length||window.__ROLE__!=='viewer') return;
     const t=setTimeout(()=>{ try{ fbTrackMiss(q); }catch(e){} },1500); return ()=>clearTimeout(t);
-  },[query,open,results.length,results.partial]);
+  },[query,open,results.length]);
   if(!open) return null;
-  const list = query.trim() ? results.slice(0,40) : recents;
+  const list = query.trim() ? ranked.slice(0,40) : recents;
   const RQ_KEY='ac_recent_q';
   const readRQ = () => { try{ const a=JSON.parse(localStorage.getItem(RQ_KEY)||'[]'); return Array.isArray(a)?a.filter(x=>typeof x==='string').slice(0,5):[]; }catch(e){ return []; } };
   const pick = r => {
@@ -207,7 +213,7 @@ function CommandPalette({open,onClose,query,setQuery,results,onSelect,recent,dat
               <span>נסו לחפש לפי שם דגם, מק"ט יצרן, מק"ט תדיראן או שם חלק</span>
             </div>
           )}
-          {query.trim()&&results.partial&&<div className="cp-label">לא נמצאה התאמה מלאה — תוצאות קרובות</div>}
+          {query.trim()&&list.length>0&&list[0].exact===false&&<div className="cp-label">לא נמצאה התאמה מלאה — תוצאות קרובות</div>}
           {list.map((r,i)=>(
             <div key={r.m.id} className={'cp-row'+(i===act?' on':'')} style={{'--bc':r.b.color,'--i':Math.min(i,10)}}
               onMouseEnter={()=>setAct(i)} onClick={()=>pick(r)}>

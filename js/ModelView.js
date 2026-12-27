@@ -67,7 +67,7 @@ function ModelView({brand,cat,model,editor,admin,viewer,hq,data,favorites,onTogg
   const shownCount  = model.parts.length - hiddenCount;
 
   let filtered = [...partsBase.filter(p=>p.pinned), ...partsBase.filter(p=>!p.pinned)];
-  if (filter.trim()) filtered = filtered.filter(p => partMatches(filter,p,model.columns));
+  if (filter.trim()) filtered = filtered.filter(p => partMatches(filter,p,model.columns)).sort((a,b)=>partSearchScore(filter,b)-partSearchScore(filter,a));
   if (sortCol) {
     filtered = [...filtered].sort((a,b) => {
       const va=(a.values[sortCol.id]||'').toLowerCase();
