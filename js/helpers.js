@@ -676,3 +676,46 @@ function HelpModal({role,onClose}){
     </Modal>
   );
 }
+
+// ── סל הזמנה: כמות + הודעת וואטסאפ (פונקציות טהורות, בלי React/דפדפן) ──
+const cartQtyOf = item => Math.max(1, Math.floor(Number(item && item.qty) || 1));
+const cartUnitsOf = cart => (cart || []).reduce((s, i) => s + cartQtyOf(i), 0);
+// הוספה לסל: חלק חדש נכנס עם qty=1; חלק שכבר בסל — הכמות שלו גדלה ב-1 (בלי שורה כפולה)
+function cartAddItem(cart, item) {
+  const list = cart || [];
+  const ex = list.find(i => i.mid === item.mid && i.pid === item.pid);
+  if (ex) return { cart: list.map(i => i === ex ? { ...i, qty: cartQtyOf(i) + 1 } : i), incremented: true, qty: cartQtyOf(ex) + 1 };
+  return { cart: [...list, { ...item, qty: 1 }], incremented: false, qty: 1 };
+}
+// שינוי כמות לפי מזהה שורה; מינימום 1 (הסרה נשארת בכפתור הפח)
+function cartSetQty(cart, id, qty) {
+  const q = Math.max(1, Math.floor(Number(qty) || 1));
+  return (cart || []).map(i => i.id === id ? { ...i, qty: q } : i);
+}
+// הודעת וואטסאפ לסל: פרטי טכנאי (אם מולאו) + כל חלק עם כמות, דגם, שם חלק ומק"טים אם קיימים.
+// activeCols = העמודות שהמשתמש בחר; שם חלק/מק"ט תדיראן/מק"ט יצרן תמיד נכללים אם יש להם ערך.
+function buildCartWAMsg(cart, activeCols, tech, dateStr) {
+  const t = tech || {};
+  const name = (t.name || '').trim(), phone = (t.phone || '').trim(), branch = (t.branch || '').trim();
+  const colName = (item, id, fallback) => ((item.columns || []).find(c => c.id === id) || {}).name || fallback;
+  const lines = (cart || []).map((item, i) => {
+    const v = id => ((item.values || {})[id] || '').trim();
+    const vals = [];
+    const partName = v('nameHe') || v('nameEn');
+    if (partName) vals.push(`${colName(item, v('nameHe') ? 'nameHe' : 'nameEn', 'שם חלק')}: ${partName}`);
+    if (v('tadPn')) vals.push(`${colName(item, 'tadPn', 'מק"ט תדיראן')}: ${v('tadPn')}`);
+    if (v('mfgPn')) vals.push(`${colName(item, 'mfgPn', 'מק"ט יצרן')}: ${v('mfgPn')}`);
+    (activeCols || []).forEach(c => {
+      if (['nameHe', 'nameEn', 'tadPn', 'mfgPn'].includes(c.id)) return;
+      if (v(c.id)) vals.push(`${c.name}: ${v(c.id)}`);
+    });
+    return `*${i + 1}.* [${item.modelName}] ×${cartQtyOf(item)}${vals.length ? '\n' + vals.join(' | ') : ''}`;
+  }).join('\n');
+  const techLines = [
+    name && `👤 טכנאי: ${name}`,
+    phone && `📞 טלפון: ${phone}`,
+    branch && `🏢 סניף/הערות: ${branch}`,
+  ].filter(Boolean).join('\n');
+  const hdr = `🛒 *סל חלקים*\n${dateStr || ''}${techLines ? '\n' + techLines : ''}\n${'─'.repeat(28)}`;
+  return `${hdr}\n\n${lines}\n\n_סה"כ ${(cart || []).length} פריטים, ${cartUnitsOf(cart)} יחידות_`;
+}

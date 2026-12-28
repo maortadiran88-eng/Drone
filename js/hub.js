@@ -34,7 +34,7 @@ function ManagementHub({role, data, saving, localMode, editing, canUndo, canRedo
       {k:'history', icon:'🕐', title:'היסטוריה / גרסאות', desc:'שחזור הקטלוג למצב קודם', kw:'גרסאות שחזור היסטוריה', admin:true},
       {k:'backup', icon:'💾', title:'גיבוי ועבודה במחשב', desc:'הורדת גיבוי מלא (ZIP) ועבודה גם כשהשרת לא זמין', kw:'גיבוי zip הורדה שחזור מחשב מקומי', admin:true,
         note: backupDays === null ? 'עדיין לא נעשה גיבוי' : backupDays > 14 ? 'לפני ' + backupDays + ' ימים' : '', warn: backupDays === null || backupDays > 14},
-      {k:'xlsxall', icon:'📊', title:'ייצוא כל הקטלוג ל-Excel', desc:'קובץ אקסל עם כל הדגמים והחלקים', kw:'ייצוא אקסל excel', admin:true},
+      {k:'xlsxall', icon:'📊', title:'ייצוא כל הקטלוג ל-Excel', desc:'ZIP מסודר: תיקייה למותג, קובץ לכל קטגוריה בשמה באתר, גיליון לכל דגם, וקובץ כל החלקים לכל מותג', kw:'ייצוא אקסל excel תיקיות מותג קטגוריה', admin:true},
       {k:'legacyimport', icon:'♻️', title:'שחזור קובץ JSON לשרת (מתקדם)', desc:'מחליף את הקטלוג בשרת בקובץ גיבוי. נשמרת גרסה לפני כן. מומלץ במקום זה: גיבוי ועבודה במחשב ← פתח קובץ גיבוי', kw:'שחזור json ייבוא גיבוי', admin:true},
       {k:'quality', icon:'🧪', title:'בדיקת איכות נתונים', desc:'דגמים בלי חלקים או שרטוטים, מק"טים חסרים או כפולים', kw:'איכות בדיקה כפילויות חסר', admin:true, badge: issues, warn: issues > 0},
       {k:'makat', icon:'✅', title:'בדיקת מק"טים', desc:'אישור ובדיקת שינויי מק"טים', kw:'מקט מק"ט אישור', admin:true},

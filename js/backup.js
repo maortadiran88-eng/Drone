@@ -78,6 +78,173 @@ function backupStats(data){
   return {brands: (data.brands || []).length, models, parts, images};
 }
 
+// ───────── ייצוא Excel מסודר: תיקייה למותג, קובץ לקטגוריה, גיליון לדגם ─────────
+// שמות התיקיות/קבצים/גיליונות/עמודות נלקחים בדיוק כפי שהם רשומים כרגע באתר
+// (שם מותג, שם קטגוריה אחרי שינוי, שם עמודה אחרי שינוי) — לא שמות ברירת מחדל.
+const XL_STATUS = [['discontinued', 'הופסק'], ['hidden', 'מוסתר'], ['pinned', 'נפוץ']];
+
+function xlSheetName(name, used){
+  let s = String(name == null ? '' : name).replace(/[\\/:*?\[\]]/g, '_').replace(/\s+/g, ' ').trim() || 'דגם';
+  if (s.length > 31) s = s.slice(0, 31).trim();
+  const base = s; let i = 2;
+  while (used.has(s.toLowerCase())) { const suf = ' (' + (i++) + ')'; s = base.slice(0, 31 - suf.length).trim() + suf; }
+  used.add(s.toLowerCase());
+  return s;
+}
+function xlModelCols(m){
+  const cols = (m.columns && m.columns.length ? m.columns : DCOLS())
+    .filter(c => c && c.id).map(c => ({id: c.id, name: String(c.name || c.id)}));
+  const have = new Set(cols.map(c => c.id));
+  (m.parts || []).forEach(p => Object.keys(p.values || {}).forEach(k => {
+    if (!have.has(k)) { have.add(k); cols.push({id: k, name: k}); }
+  }));
+  return cols;
+}
+function xlStatusHeaders(existing){
+  return XL_STATUS.map(([, label]) => existing.includes(label) ? label + ' (סטטוס)' : label);
+}
+function xlStatusVals(p){ return XL_STATUS.map(([k]) => p[k] ? 'כן' : ''); }
+function xlSheet(rows){
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const nCols = rows.reduce((mx, r) => Math.max(mx, r.length), 0);
+  ws['!cols'] = Array.from({length: nCols}, (_, i) => {
+    let w = 12;
+    for (let r = 0; r < Math.min(rows.length, 300); r++) {
+      const len = String(rows[r][i] == null ? '' : rows[r][i]).length;
+      if (len + 2 > w) w = len + 2;
+    }
+    return {wch: Math.min(42, w)};
+  });
+  if (nCols) ws['!autofilter'] = {ref: 'A1:' + XLSX.utils.encode_col(nCols - 1) + Math.max(1, rows.length)};
+  ws['!views'] = [{rightToLeft: true}];
+  ws['!freeze'] = {xSplit: 0, ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft', state: 'frozen'};
+  return ws;
+}
+const xlBytes = wb => new Uint8Array(XLSX.write(wb, {bookType: 'xlsx', type: 'array'}));
+
+// בונה את עץ קבצי ה-Excel. prefix='' לייצוא עצמאי, 'excel/' בתוך גיבוי מלא.
+async function buildExcelTree(data, onProgress, prefix){
+  const say = t => { try { onProgress && onProgress(t); } catch(e) {} };
+  const files = [], notes = [];
+  const usedPaths = new Set(), usedFolders = new Set();
+  const uniqPath = p => {
+    let q = p, i = 2;
+    while (usedPaths.has(q.toLowerCase())) q = p.replace(/(\.xlsx)$/i, ' (' + (i++) + ')$1');
+    usedPaths.add(q.toLowerCase()); return q;
+  };
+  let nBrands = 0, nCatFiles = 0, nModels = 0, nParts = 0;
+
+  for (const b of (data.brands || [])) {
+    const brandName = String(b.name || 'מותג');
+    let folderBase = safeName(brandName, 'מותג'), folder = folderBase, fi = 2;
+    while (usedFolders.has(folder.toLowerCase())) folder = folderBase + ' (' + (fi++) + ')';
+    usedFolders.add(folder.toLowerCase());
+    const dir = (prefix || '') + folder + '/';
+    const brandEntries = [];   // {cat, sub, m} לכל דגמי המותג, כולל תת-קטגוריות
+    let brandModels = 0;
+
+    for (const c of (b.categories || [])) {
+      const entries = [
+        ...(c.models || []).map(m => ({cat: c.name, sub: '', m})),
+        ...(c.subCategories || []).flatMap(sc => (sc.models || []).map(m => ({cat: c.name, sub: sc.name, m}))),
+      ];
+      brandEntries.push(...entries);
+      if (!entries.length) { notes.push('קטגוריה בלי דגמים (לא נוצר קובץ): ' + brandName + ' / ' + c.name); continue; }
+      brandModels += entries.length;
+
+      const wb = XLSX.utils.book_new();
+      const usedSheets = new Set();
+      for (const e of entries) {
+        const cols = xlModelCols(e.m);
+        const head = [...cols.map(x => x.name), ...xlStatusHeaders(cols.map(x => x.name))];
+        if (e.sub) head.push('תת-קטגוריה');
+        const rows = [head];
+        (e.m.parts || []).forEach(p => {
+          const v = p.values || {};
+          const row = [...cols.map(x => v[x.id] == null ? '' : v[x.id]), ...xlStatusVals(p)];
+          if (e.sub) row.push(e.sub);
+          rows.push(row);
+        });
+        XLSX.utils.book_append_sheet(wb, xlSheet(rows), xlSheetName(e.m.name, usedSheets));
+        nModels++; nParts += (e.m.parts || []).length;
+      }
+      files.push({name: uniqPath(dir + safeName(c.name, 'קטגוריה') + '.xlsx'), data: xlBytes(wb)});
+      nCatFiles++;
+    }
+
+    if (!brandModels) { notes.push('מותג בלי דגמים (לא נוצרו קבצים): ' + brandName); continue; }
+    nBrands++;
+
+    // קובץ אחד למותג עם כל החלקים. שם עמודה = השם הנפוץ ביותר לאותו מזהה
+    // בדגמי המותג (בשוויון: האחרון שנראה). בגיליון הדגם תמיד השם המדויק של הדגם.
+    const defaultOrder = ['ref', 'nameHe', 'nameEn', 'mfgPn', 'tadPn'];
+    const seenOrder = [], nameStats = {};   // id -> Map(name -> {count,last})
+    brandEntries.forEach((e, idx) => {
+      xlModelCols(e.m).forEach(col => {
+        if (!nameStats[col.id]) { nameStats[col.id] = new Map(); seenOrder.push(col.id); }
+        const st = nameStats[col.id].get(col.name) || {count: 0, last: -1};
+        st.count++; st.last = idx; nameStats[col.id].set(col.name, st);
+      });
+    });
+    const colIds = [...defaultOrder.filter(id => nameStats[id]), ...seenOrder.filter(id => !defaultOrder.includes(id))];
+    const colNames = colIds.map(id => {
+      let best = null;
+      nameStats[id].forEach((st, nm) => {
+        if (!best || st.count > best.st.count || (st.count === best.st.count && st.last > best.st.last)) best = {nm, st};
+      });
+      return best.nm;
+    });
+    const head = ['קטגוריה', 'תת-קטגוריה', 'דגם', ...colNames, ...xlStatusHeaders(colNames)];
+    const rows = [head];
+    brandEntries.forEach(e => (e.m.parts || []).forEach(p => {
+      const v = p.values || {};
+      rows.push([e.cat, e.sub, e.m.name, ...colIds.map(id => v[id] == null ? '' : v[id]), ...xlStatusVals(p)]);
+    }));
+    const wbAll = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wbAll, xlSheet(rows), xlSheetName('כל החלקים', new Set()));
+    files.push({name: uniqPath(dir + safeName(brandName, 'מותג') + ' — כל החלקים.xlsx'), data: xlBytes(wbAll)});
+
+    say('מכין Excel: ' + brandName + '…');
+    await _tick();
+  }
+  return {files, notes, stats: {brands: nBrands, categoryFiles: nCatFiles, models: nModels, parts: nParts}};
+}
+
+function xlReadme(stats, notes){
+  return [
+    'ייצוא קטלוג חלקי חילוף ל-Excel — תדיראן VRF',
+    'נוצר: ' + new Date().toLocaleString('he-IL'),
+    '',
+    'המבנה:',
+    'תיקייה לכל מותג (בשם המותג כפי שרשום באתר).',
+    'בתוך התיקייה: קובץ Excel לכל קטגוריה, בשם הקטגוריה כפי שרשום באתר כרגע',
+    '(אם שינית שם קטגוריה, למשל "חימום מים" — הקובץ ייקרא בשם החדש).',
+    'בכל קובץ קטגוריה: גיליון לכל דגם, עם רשימת החלקים שלו.',
+    'שמות העמודות הם בדיוק כפי שרשומים כרגע בכל דגם — אם שינית שם עמודה',
+    '(למשל ל"שם באנגלית"), זה השם שיופיע. לא שמות ברירת מחדל.',
+    'בנוסף, בכל תיקיית מותג יש קובץ "<מותג> — כל החלקים.xlsx" עם כל חלקי המותג',
+    'בגיליון אחד (קטגוריה, תת-קטגוריה, דגם, ואז עמודות החלקים).',
+    'בקובץ המאוחד, אם אותה עמודה נקראת בשמות שונים בדגמים שונים, מוצג השם',
+    'הנפוץ ביותר במותג. בגיליון של כל דגם תמיד מופיע השם המדויק של אותו דגם.',
+    'דגמים בתת-קטגוריה נמצאים בקובץ הקטגוריה הראשית, עם עמודת תת-קטגוריה.',
+    'בסוף כל גיליון: עמודות סטטוס — הופסק / מוסתר / נפוץ.',
+    '',
+    'סך הכול: ' + stats.brands + ' מותגים · ' + stats.categoryFiles + ' קבצי קטגוריה · ' + stats.models + ' דגמים · ' + stats.parts + ' חלקים',
+    ...(notes.length ? ['', 'הערות:', ...notes] : []),
+  ].join('\r\n');
+}
+
+async function buildCatalogExcelZip(data, onProgress){
+  const tree = await buildExcelTree(data, onProgress, '');
+  const files = [{name: 'README.txt', data: new TextEncoder().encode(xlReadme(tree.stats, tree.notes))}, ...tree.files];
+  return {blob: zipBuild(files), stats: tree.stats, notes: tree.notes};
+}
+async function exportCatalogExcel(data, onProgress){
+  const r = await buildCatalogExcelZip(data, onProgress);
+  downloadBlob(r.blob, 'קטלוג-Excel-' + new Date().toISOString().slice(0, 10) + '.zip');
+  return r;
+}
+
 // ───────── בניית גיבוי מלא ─────────
 async function buildFullBackup(data, onProgress){
   const enc = new TextEncoder(), say = t => { try { onProgress && onProgress(t); } catch(e) {} };
@@ -87,7 +254,7 @@ async function buildFullBackup(data, onProgress){
   say('מכין קובץ שחזור…'); await _tick();
   files.push({name:'catalog-backup.json', data: enc.encode(JSON.stringify(data))});
   // 2) רשימת חלקים ושרטוטים
-  const colName = {}, colOrder = [];
+  const colName = {}, colOrder = [], colNameStats = {};
   const rows = [], imgList = [];
   let n = 0, drawings = 0;
   const used = new Set();
@@ -95,7 +262,11 @@ async function buildFullBackup(data, onProgress){
   for (const it of all) {
     const m = it.m;
     const brand = it.b ? it.b.name : '', cat = it.c ? it.c.name : '', sub = it.sc ? it.sc.name : '';
-    (m.columns && m.columns.length ? m.columns : DCOLS()).forEach(c => { if (!(c.id in colName)) { colName[c.id] = c.name || c.id; colOrder.push(c.id); } });
+    (m.columns && m.columns.length ? m.columns : DCOLS()).forEach(c => {
+      if (!(c.id in colName)) { colName[c.id] = c.name || c.id; colOrder.push(c.id); colNameStats[c.id] = new Map(); }
+      const nm = c.name || c.id, st = colNameStats[c.id].get(nm) || {count: 0, last: -1};
+      st.count++; st.last = n; colNameStats[c.id].set(nm, st);
+    });
     (m.parts || []).forEach(p => {
       const v = p.values || {}; Object.keys(v).forEach(k => { if (!(k in colName)) { colName[k] = k; colOrder.push(k); } });
       rows.push({brand, cat, sub, model: m.name, v, disc: !!p.discontinued, hid: !!p.hidden});
@@ -108,9 +279,21 @@ async function buildFullBackup(data, onProgress){
     });
     if (++n % 15 === 0) { say('מעבד דגמים… ' + n + ' / ' + all.length); await _tick(); }
   }
+  // שם עמודה ב-CSV: השם הנפוץ ביותר לאותו מזהה בקטלוג (בשוויון: האחרון שנראה),
+  // כדי ששם ששונה באתר יופיע ולא שם ישן מהדגם הראשון.
+  colOrder.forEach(id => {
+    const stats = colNameStats[id]; if (!stats) return;
+    let best = null;
+    stats.forEach((st, nm) => { if (!best || st.count > best.st.count || (st.count === best.st.count && st.last > best.st.last)) best = {nm, st}; });
+    if (best) colName[id] = best.nm;
+  });
   const head = ['מותג', 'קטגוריה', 'תת-קטגוריה', 'דגם', ...colOrder.map(id => colName[id]), 'הופסק', 'מוסתר'];
   const csv = '\uFEFF' + [head.map(csvCell).join(','), ...rows.map(r => [r.brand, r.cat, r.sub, r.model, ...colOrder.map(id => r.v[id]), r.disc ? 'כן' : '', r.hid ? 'כן' : ''].map(csvCell).join(','))].join('\r\n');
   files.push({name:'parts-all.csv', data: enc.encode(csv)});
+  // 3) Excel מסודר בתיקיות: excel/<מותג>/<קטגוריה>.xlsx + קובץ מותג מאוחד
+  say('מכין קבצי Excel מסודרים…'); await _tick();
+  const xlTree = await buildExcelTree(data, say, 'excel/');
+  files.push(...xlTree.files);
   if (imgList.length) files.push({name:'drawings-links.txt', data: enc.encode('שרטוטים שמאוחסנים כקישור (לא נשמרו כקבצים):\r\n' + imgList.map(r => r.join(' | ')).join('\r\n'))});
   const readme = [
     'גיבוי מלא של קטלוג חלקי חילוף — תדיראן VRF',
@@ -119,7 +302,9 @@ async function buildFullBackup(data, onProgress){
     'תוכן הגיבוי: ' + stats.brands + ' מותגים · ' + stats.models + ' דגמים · ' + stats.parts + ' חלקים · ' + drawings + ' שרטוטים',
     '',
     'catalog-backup.json — קובץ השחזור המלא (כולל משתמשים והגדרות). לשחזור: באתר, תפריט ⋮ ← גיבוי ועבודה במחשב ← פתח קובץ גיבוי.',
-    'parts-all.csv — רשימת החלקים של כל הדגמים בקובץ אחד, נפתח באקסל.',
+    'excel/ — כל הקטלוג ב-Excel מסודר: תיקייה לכל מותג, קובץ לכל קטגוריה בשם הקטגוריה כפי שרשום באתר,',
+    '         גיליון לכל דגם, שמות עמודות בדיוק כפי שרשומים כרגע בכל דגם, ובנוסף קובץ "<מותג> — כל החלקים.xlsx" לכל מותג.',
+    'parts-all.csv — רשימת החלקים של כל הדגמים בקובץ אחד, נפתח באקסל (נשמר לתאימות; המבנה המסודר בתיקיית excel/).',
     'drawings/ — כל השרטוטים כקבצי תמונה, מסודרים לפי מותג / קטגוריה / דגם.',
     '',
     'שימו לב: הקובץ מכיל גם את סיסמאות המשתמשים. שמרו אותו במקום מאובטח ואל תשלחו אותו הלאה.'
@@ -235,7 +420,8 @@ function BackupModal({data, onClose, localActive, localInfo, onStartLocal, onPic
         <div style={{fontWeight:800, marginBottom:4}}>גיבוי מלא להורדה למחשב</div>
         <div className="tc-meta" style={{lineHeight:1.65, marginBottom:10}}>
           כל הקטלוג ({stats.brands} מותגים · {stats.models} דגמים · {stats.parts} חלקים · {stats.images} שרטוטים) בקובץ ZIP אחד:
-          קובץ שחזור, רשימת החלקים של כל הדגמים (נפתחת באקסל) והשרטוטים כקבצי תמונה בתיקיות לפי מותג וקטגוריה ודגם.
+          קובץ שחזור, תיקיית excel מסודרת (תיקייה למותג, קובץ לכל קטגוריה בשמה באתר, גיליון לכל דגם, וקובץ כל החלקים לכל מותג)
+          והשרטוטים כקבצי תמונה בתיקיות לפי מותג וקטגוריה ודגם.
         </div>
         <div style={{display:'flex', gap:8, flexWrap:'wrap'}}>
           <button className="btn btn-primary" disabled={!!busy} onClick={doZip}>{busy === 'zip' ? 'מכין…' : '⬇️ הורד גיבוי מלא (ZIP)'}</button>

@@ -494,28 +494,50 @@ function SidebarBrand({openReq,brand,brandPos,editMode,onMoveBrand,onMoveCat,onM
 
 
 // ══════════ CART PANEL ══════════
-function CartPanel({cart,data,onRemove,onClear,onClose,waDefaults}){
+function CartPanel({cart,data,onQty,onRemove,onClear,onClose,waDefaults}){
   const[colSel,setColSel]=useState(new Set(waDefaults));
+  // פרטי טכנאי: שם וטלפון נשמרים במכשיר (localStorage, כמו שאר ההעדפות באתר) כדי לא להקליד בכל הזמנה;
+  // סניף/הערות לא נשמרים — הם שייכים להזמנה הנוכחית.
+  const lsGet=k=>{try{return localStorage.getItem(k)||'';}catch(e){return '';}};
+  const[techName,setTechName]=useState(()=>lsGet('ac_cart_tech_name'));
+  const[techPhone,setTechPhone]=useState(()=>lsGet('ac_cart_tech_phone'));
+  const[branch,setBranch]=useState('');
+  const saveTech=(k,setter)=>(e)=>{setter(e.target.value);try{localStorage.setItem(k,e.target.value);}catch(err){}};
   const allCols=useMemo(()=>{const s=new Set();cart.forEach(i=>i.columns.forEach(c=>s.add(JSON.stringify({id:c.id,name:c.name}))));return[...s].map(x=>JSON.parse(x));},[cart]);
-  const exportCartPDF=()=>{const w=window.open('','_blank');const rows=cart.map(i=>`<tr><td style="background:#f5f5f5;font-weight:bold">${i.modelName}<br><small>${i.brandName}·${i.catName}</small></td>${i.columns.map(c=>`<td>${i.values[c.id]||''}</td>`).join('')}</tr>`).join('');w.document.write(`<html dir="rtl"><head><meta charset="UTF-8"><title>סל חלקים</title><style>body{font-family:Arial;padding:20px;direction:rtl}table{border-collapse:collapse;width:100%}th{background:#1565c0;color:#fff;padding:8px 10px;text-align:right}td{border:1px solid #ddd;padding:6px 10px;font-size:13px}</style></head><body><h2 style="color:#1565c0">🛒 סל חלקים — ${new Date().toLocaleDateString('he-IL')}</h2><p>${cart.length} פריטים</p><table><thead><tr><th>דגם</th>${cart[0]?.columns.map(c=>`<th>${c.name}</th>`).join('')||''}</tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>window.print();<\/script></body></html>`);w.document.close();};
-  const sendCartWA=()=>{const activeCols=allCols.filter(c=>colSel.has(c.id));const hdr=`🛒 *סל חלקים*\n${new Date().toLocaleDateString('he-IL')}\n${'─'.repeat(28)}`;const lines=cart.map((item,i)=>{const vals=activeCols.map(c=>{const v=(item.values[c.id]||'').trim();return v?`${c.name}: ${v}`:'';}).filter(Boolean);return`*${i+1}.* [${item.modelName}] ${vals.join(' | ')}`;}).join('\n');window.open('https://wa.me/?text='+encodeURIComponent(`${hdr}\n\n${lines}\n\n_סה"כ ${cart.length} פריטים_`),'_blank');};
+  const exportCartPDF=()=>{const w=window.open('','_blank');const rows=cart.map(i=>`<tr><td style="background:#f5f5f5;font-weight:bold">${i.modelName}<br><small>${i.brandName}·${i.catName}</small></td><td style="text-align:center;font-weight:bold">×${cartQtyOf(i)}</td>${i.columns.map(c=>`<td>${i.values[c.id]||''}</td>`).join('')}</tr>`).join('');const tech=[techName.trim()&&`טכנאי: ${techName.trim()}`,techPhone.trim()&&`טלפון: ${techPhone.trim()}`,branch.trim()&&`סניף/הערות: ${branch.trim()}`].filter(Boolean).join(' · ');w.document.write(`<html dir="rtl"><head><meta charset="UTF-8"><title>סל חלקים</title><style>body{font-family:Arial;padding:20px;direction:rtl}table{border-collapse:collapse;width:100%}th{background:#1565c0;color:#fff;padding:8px 10px;text-align:right}td{border:1px solid #ddd;padding:6px 10px;font-size:13px}</style></head><body><h2 style="color:#1565c0">🛒 סל חלקים — ${new Date().toLocaleDateString('he-IL')}</h2>${tech?`<p>${tech}</p>`:''}<p>${cart.length} פריטים, ${cartUnitsOf(cart)} יחידות</p><table><thead><tr><th>דגם</th><th>כמות</th>${cart[0]?.columns.map(c=>`<th>${c.name}</th>`).join('')||''}</tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>window.print();<\/script></body></html>`);w.document.close();};
+  const sendCartWA=()=>{const activeCols=allCols.filter(c=>colSel.has(c.id));const msg=buildCartWAMsg(cart,activeCols,{name:techName,phone:techPhone,branch},new Date().toLocaleDateString('he-IL'));window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank');};
+  const qtyBtn={width:34,height:34,borderRadius:8,border:'1.5px solid var(--border)',background:'var(--ibg)',color:'var(--text)',cursor:'pointer',fontSize:17,fontWeight:700,lineHeight:1,flexShrink:0};
+  const inp={flex:'1 1 140px',minWidth:0,padding:'10px 12px',borderRadius:9,border:'1.5px solid var(--border)',background:'var(--ibg)',color:'var(--inp)',fontSize:13.5,outline:'none',boxSizing:'border-box'};
   return(
     <Modal onClose={onClose} wide title="🛒 סל חלקים">
       {!cart.length?<div style={{textAlign:'center',padding:40,color:'var(--sub)'}}>הסל ריק</div>
         :<>
           <div style={{maxHeight:'40vh',overflowY:'auto',marginBottom:14}}>
-            {cart.map(item=>(
-              <div key={item.id} style={{display:'flex',gap:10,padding:'10px 12px',borderRadius:8,background:'var(--row2)',marginBottom:6,alignItems:'flex-start'}}>
-                <div style={{flex:1}}>
-                  <div style={{display:'flex',gap:6,alignItems:'center',marginBottom:4}}>
+            {cart.map(item=>{const q=cartQtyOf(item);return(
+              <div key={item.id} style={{display:'flex',gap:10,padding:'10px 12px',borderRadius:8,background:'var(--row2)',marginBottom:6,alignItems:'flex-start',flexWrap:'wrap'}}>
+                <div style={{flex:'1 1 180px',minWidth:0}}>
+                  <div style={{display:'flex',gap:6,alignItems:'center',marginBottom:4,flexWrap:'wrap'}}>
                     <span style={{background:item.brandColor,color:'#fff',padding:'2px 7px',borderRadius:4,fontSize:10,fontWeight:'bold'}}>{item.brandName}</span>
                     <span style={{fontWeight:'bold',fontSize:13,color:'var(--text)'}}>{item.modelName}</span>
                   </div>
                   <div style={{fontSize:12,color:'var(--sub)'}}>{item.columns.filter(c=>item.values[c.id]?.trim()).map(c=>`${c.name}: ${item.values[c.id]}`).join(' · ')}</div>
                 </div>
-                <button onClick={()=>onRemove(item.id)} style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:16,flexShrink:0}}>🗑</button>
+                <div style={{display:'flex',alignItems:'center',gap:6,flexShrink:0}} aria-label="כמות">
+                  <button onClick={()=>onQty(item.id,q-1)} disabled={q<=1} aria-label="הפחת כמות" style={{...qtyBtn,opacity:q<=1?.35:1,cursor:q<=1?'default':'pointer'}}>−</button>
+                  <span style={{minWidth:34,textAlign:'center',fontWeight:800,fontSize:14,color:'var(--text)'}}>×{q}</span>
+                  <button onClick={()=>onQty(item.id,q+1)} aria-label="הוסף כמות" style={qtyBtn}>+</button>
+                </div>
+                <button onClick={()=>onRemove(item.id)} aria-label="הסר מהסל" style={{background:'none',border:'none',color:'#e53935',cursor:'pointer',fontSize:16,flexShrink:0,padding:'6px 2px'}}>🗑</button>
               </div>
-            ))}
+            );})}
+          </div>
+          <div style={{marginBottom:12}}>
+            <div style={{fontWeight:'bold',fontSize:12,color:'var(--sub)',marginBottom:8}}>פרטי טכנאי (אופציונלי — יצורפו להודעה):</div>
+            <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+              <input value={techName} onChange={saveTech('ac_cart_tech_name',setTechName)} placeholder="שם טכנאי" autoComplete="name" style={inp}/>
+              <input value={techPhone} onChange={saveTech('ac_cart_tech_phone',setTechPhone)} placeholder="טלפון" type="tel" inputMode="tel" autoComplete="tel" dir="ltr" style={{...inp,textAlign:'right'}}/>
+              <input value={branch} onChange={e=>setBranch(e.target.value)} placeholder="סניף / הערות" style={{...inp,flex:'1 1 100%'}}/>
+            </div>
           </div>
           <div style={{marginBottom:12}}>
             <div style={{fontWeight:'bold',fontSize:12,color:'var(--sub)',marginBottom:8}}>עמודות לשליחה בוואטסאפ:</div>
@@ -533,6 +555,7 @@ function CartPanel({cart,data,onRemove,onClear,onClose,waDefaults}){
             <button onClick={sendCartWA} style={{flex:1,...BPr('#25D366')}}>📱 וואטסאפ</button>
             <button onClick={onClear} style={{...sB('#e53935'),padding:'10px 14px'}}>נקה</button>
           </div>
+          <div style={{textAlign:'center',fontSize:12,color:'var(--sub)',marginTop:10}}>סה״כ {cart.length} פריטים · {cartUnitsOf(cart)} יחידות</div>
         </>
       }
     </Modal>

@@ -510,11 +510,17 @@ function App() {
   };
 
   const addToCart = (bid,cid,mid,pid) => {
-    if (cart.find(i=>i.mid===mid&&i.pid===pid)) { alert('כבר בסל'); return; }
+    const ex=cart.find(i=>i.mid===mid&&i.pid===pid);
+    if (ex) { // כבר בסל — מגדילים כמות במקום שורה כפולה
+      setCart(prev => cartAddItem(prev,{mid,pid}).cart);
+      alert(`כבר בסל — הכמות עודכנה ל-×${cartQtyOf(ex)+1}`);
+      return;
+    }
     const b=data.brands.find(x=>x.id===bid),c=b?.categories.find(x=>x.id===cid),m=c?.models.find(x=>x.id===mid),p=m?.parts.find(x=>x.id===pid);
     if (!m||!p) return;
-    setCart(prev => [...prev,{id:gid(),bid,cid,mid,pid,modelName:m.name,brandName:b.name,brandColor:b.color,catName:c.name,values:{...p.values},columns:m.columns}]);
+    setCart(prev => cartAddItem(prev,{id:gid(),bid,cid,mid,pid,modelName:m.name,brandName:b.name,brandColor:b.color,catName:c.name,values:{...p.values},columns:m.columns}).cart);
   };
+  const setCartQty     = (id,qty) => setCart(p => cartSetQty(p,id,qty));
   const removeFromCart = id => setCart(p => p.filter(i=>i.id!==id));
   const clearCart      = ()  => setCart([]);
 
@@ -721,68 +727,13 @@ function App() {
     return{models:Object.keys(grouped).length,parts:total};
   };
 
-  const expXLS = () => {
+  const expXLS = async () => {
     if(!data)return;
     try{
-      const wb = XLSX.utils.book_new();
-
-      // Build the full ordered set of column ids/names used anywhere in the catalog.
-      // Defaults first (in their standard order, incl. the identification number "ref"),
-      // then any extra custom columns editors have added, in first-seen order.
-      const defaultOrder = ['ref','nameHe','nameEn','mfgPn','tadPn'];
-      const colNameMap = {};
-      DCOLS().forEach(c=>{colNameMap[c.id]=c.name;});
-      const extraIds = [];
-      data.brands.forEach(b=>b.categories.forEach(c=>c.models.forEach(m=>{
-        (m.columns||[]).forEach(col=>{
-          if(!colNameMap[col.id]) colNameMap[col.id]=col.name;
-          if(!defaultOrder.includes(col.id) && !extraIds.includes(col.id)) extraIds.push(col.id);
-        });
-      })));
-      const colIds   = [...defaultOrder, ...extraIds];
-      const colNames = colIds.map(id=>colNameMap[id]||id);
-
-      const fixedHead = ['שם דגם','שמות נרדפים','הערות דגם','מספר שרטוטים/תמונות'];
-      const allHeader = ['מותג','קטגוריה', ...fixedHead, ...colNames, 'נפוץ','סטטוס'];
-      const allRows = [allHeader];
-
-      // One sheet per BRAND
-      data.brands.forEach(b => {
-        const brandHeader = ['קטגוריה', ...fixedHead, ...colNames, 'נפוץ','סטטוס'];
-        const brandRows = [brandHeader];
-        let brandHasParts = false;
-
-        b.categories.forEach(cat => {
-          cat.models.forEach(m => {
-            if(!m.parts.length) return;
-            brandHasParts = true;
-
-            const modelInfo = [m.name, (m.synonyms||[]).join(' | '), m.notes||'', (m.images||[]).length||0];
-
-            m.parts.forEach(p => {
-              const vals = colIds.map(id=>p.values[id]||'');
-              brandRows.push([cat.name, ...modelInfo, ...vals, p.pinned?'נפוץ':'', p.discontinued ? 'הופסק לייצור' : '']);
-              allRows.push([b.name, cat.name, ...modelInfo, ...vals, p.pinned?'נפוץ':'', p.discontinued?'הופסק לייצור':'']);
-            });
-          });
-        });
-
-        if(!brandHasParts) return; // skip brand with no parts
-
-        const ws = XLSX.utils.aoa_to_sheet(brandRows);
-        ws['!cols'] = brandHeader.map(()=>({wch:18}));
-
-        const sheetName = b.name.replace(/[\/:*?\[\]]/g,'').slice(0,31);
-        try { XLSX.utils.book_append_sheet(wb, ws, sheetName); }
-        catch  { XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0,25)+gid().slice(0,5)); }
-      });
-
-      // Final sheet — all data
-      const wsAll = XLSX.utils.aoa_to_sheet(allRows);
-      wsAll['!cols'] = allHeader.map(()=>({wch:18}));
-      XLSX.utils.book_append_sheet(wb, wsAll, 'כל הנתונים');
-
-      XLSX.writeFile(wb, `ac-catalog-${new Date().toISOString().slice(0,10)}.xlsx`);
+      if(window.toast) window.toast('מכין ייצוא Excel מסודר בתיקיות…');
+      const r = await exportCatalogExcel(data, t => { if(window.toast) window.toast(t); });
+      if(window.toast) window.toast('✅ הורד ZIP Excel מסודר: '+r.stats.brands+' מותגים, '+r.stats.categoryFiles+' קבצי קטגוריה, '+r.stats.models+' דגמים, '+r.stats.parts+' חלקים');
+      window.__activity && window.__activity('backup', 'ייצוא כל הקטלוג ל-Excel (ZIP מסודר)');
     } catch(err) { alert('שגיאה בייצוא Excel: '+err.message); console.error(err); }
   };
 
@@ -890,7 +841,7 @@ function App() {
                 <button className="menu-item" onClick={()=>{goHome();setMenuOpen(false);}}><span className="ic"><Ic n="home" s={17}/></span>מסך הבית</button>
                 {sel&&<button className="menu-item" onClick={()=>{goBack();setMenuOpen(false);}}><span className="ic"><Ic n="back" s={17}/></span>חזור אחורה</button>}
                 <button className="menu-item" onClick={()=>{setShowCompare(true);setMenuOpen(false);}}><span className="ic"><Ic n="compare" s={17}/></span>השוואת דגמים{compareList.length>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({compareList.length})</span>}</button>
-                <button className="menu-item" onClick={()=>{setShowCart(true);setMenuOpen(false);}}><span className="ic"><Ic n="cart" s={17}/></span>סל חלקים{cart.length>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({cart.length})</span>}</button>
+                <button className="menu-item" onClick={()=>{setShowCart(true);setMenuOpen(false);}}><span className="ic"><Ic n="cart" s={17}/></span>סל חלקים{cart.length>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({cartUnitsOf(cart)})</span>}</button>
                 {editor&&<button className="menu-item" onClick={()=>{openNotif();setMenuOpen(false);}}><span className="ic"><Ic n="bell" s={17}/></span>התראות{notifCount>0&&<span className="tc-meta" style={{marginRight:'auto'}}>({notifCount})</span>}</button>}
                 <button className="menu-item" onClick={()=>{setShowHelp(true);setMenuOpen(false);}}><span className="ic"><Ic n="help" s={17}/></span>מדריך שימוש</button>
                 <div className="menu-divider"/>
@@ -1122,7 +1073,7 @@ function App() {
                 onCopyPartsFrom={(sb,sc,sm)=>copyPartsFrom(sb,sc,sm,brand.id,cat.id,model.id)}
                 onCopySelectedTo={copyPartsTo}
                 onAddToCart={addToCart}
-                onOpenCompare={()=>setShowCompare(true)} onOpenCart={()=>setShowCart(true)} compareCount={compareList.length} cartCount={cart.length}
+                onOpenCompare={()=>setShowCompare(true)} onOpenCart={()=>setShowCart(true)} compareCount={compareList.length} cartCount={cartUnitsOf(cart)}
                 reviewApprovals={makatApprovals}
                 onReviewApprovalsChange={n=>{setMakatApprovals(n);try{localStorage.setItem('makat_approvals',JSON.stringify(n));}catch{}}}
                 onReport={async text=>{await fbSaveReport({bid:brand.id,cid:cat.id,mid:model.id,modelName:model.name,brandName:brand.name,text,role:loginRole});alert('הדיווח נשלח למנהל');}}
@@ -1147,10 +1098,10 @@ function App() {
         onSelect={r=>nav(r.b.id,r.c.id,r.m.id,query)}/>
       <BottomNav isHome={!model} browseOpen={sidebar}
         onHome={goHome} onBrowse={()=>setSidebar(v=>!v)} onSearch={()=>setPaletteOpen(true)}
-        onCart={()=>setShowCart(true)} onMenu={()=>setMenuOpen(v=>!v)} cartCount={cart.length}/>
+        onCart={()=>setShowCart(true)} onMenu={()=>setMenuOpen(v=>!v)} cartCount={cartUnitsOf(cart)}/>
 
       {/* PANELS */}
-      {showCart     &&<CartPanel cart={cart} data={data} onRemove={removeFromCart} onClear={clearCart} onClose={()=>setShowCart(false)} waDefaults={data.waDefaults||['nameHe','tadPn']}/>}
+      {showCart     &&<CartPanel cart={cart} data={data} onQty={setCartQty} onRemove={removeFromCart} onClear={clearCart} onClose={()=>setShowCart(false)} waDefaults={data.waDefaults||['nameHe','tadPn']}/>}
       {showCompare  &&<ComparePanel compareList={compareList} data={data} onClose={()=>setShowCompare(false)} onRemove={mid=>setCompareList(p=>p.filter(x=>x.mid!==mid))}/>}
       <input type="file" accept=".json" ref={legacyRef} onChange={impFile} style={{display:'none'}} aria-hidden="true"/>
       {showHub&&editor&&<ManagementHub role={loginRole} data={data} saving={saving} localMode={localMode} editing={editing} canUndo={histPast.current.length>0} canRedo={histFuture.current.length>0} counts={{open:unresolvedCount+unresolvedTech}} onOpen={openTool} onClose={()=>setShowHub(false)}/>}
